@@ -1,0 +1,307 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.test import Client, TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from finance.models import ShoppingItem, ShoppingPlan, ShoppingUnit
+
+
+def deadline_input(deadline):
+    return timezone.localtime(deadline).strftime('%Y-%m-%dT%H:%M')
+
+
+class ShoppingPlanModelTest(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='testuser', password='testpass123')
+        self.plan = ShoppingPlan.objects.create(
+            user=self.user,
+            name='Weekly groceries',
+            description='Everything for the week',
+        )
+
+    def test_plan_str(self):
+        self.assertEqual(str(self.plan), 'Weekly groceries')
+
+    def test_item_str(self):
+        item = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Milk',
+            quantity=Decimal('2'),
+            unit=ShoppingUnit.LITER,
+            deadline=timezone.now() + timedelta(days=1),
+        )
+        self.assertEqual(str(item), 'Milk (2 l)')
+
+    def test_default_quantity_and_unit(self):
+        item = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            deadline=timezone.now() + timedelta(days=1),
+        )
+        self.assertEqual(item.quantity, Decimal('1.00'))
+        self.assertEqual(item.unit, ShoppingUnit.PIECE)
+        self.assertFalse(item.is_done)
+
+    def test_items_are_ordered_by_deadline(self):
+        later = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Later',
+            deadline=timezone.now() + timedelta(days=3),
+        )
+        sooner = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Sooner',
+            deadline=timezone.now() + timedelta(days=1),
+        )
+        self.assertEqual(list(self.plan.items.all()), [sooner, later])
+
+    def test_plan_counts(self):
+        ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Milk',
+            deadline=timezone.now() + timedelta(days=1),
+        )
+        ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            is_done=True,
+            deadline=timezone.now() + timedelta(days=1),
+        )
+        self.assertEqual(self.plan.item_count, 2)
+        self.assertEqual(self.plan.completed_count, 1)
+
+    def test_is_overdue(self):
+        overdue = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Overdue milk',
+            deadline=timezone.now() - timedelta(hours=1),
+        )
+        in_time = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            deadline=timezone.now() + timedelta(hours=1),
+        )
+        done = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Already bought',
+            is_done=True,
+            deadline=timezone.now() - timedelta(hours=1),
+        )
+        self.assertTrue(overdue.is_overdue)
+        self.assertFalse(in_time.is_overdue)
+        self.assertFalse(done.is_overdue)
+
+    def test_deleting_plan_deletes_items(self):
+        ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Milk',
+            deadline=timezone.now() + timedelta(days=1),
+        )
+        self.plan.delete()
+        self.assertEqual(ShoppingItem.objects.count(), 0)
+
+
+class ShoppingPlanViewsTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='testuser', password='testpass123')
+        self.other_user = User.objects.create_user(username='otheruser', password='testpass123')
+        self.plan = ShoppingPlan.objects.create(user=self.user, name='Weekly groceries')
+        self.other_plan = ShoppingPlan.objects.create(user=self.other_user, name='Other plan')
+        self.deadline = timezone.now() + timedelta(days=2)
+        self.item = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Milk',
+            quantity=Decimal('1.5'),
+            unit=ShoppingUnit.LITER,
+            deadline=self.deadline,
+        )
+        self.client.login(username='testuser', password='testpass123')
+
+    def test_shopping_plans_requires_login(self):
+        self.client.logout()
+        response = self.client.get(reverse('shopping_plans'))
+        self.assertRedirects(response, f"{reverse('login')}?next={reverse('shopping_plans')}")
+
+    def test_shopping_plans_lists_only_own_plans(self):
+        response = self.client.get(reverse('shopping_plans'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Weekly groceries')
+        self.assertNotContains(response, 'Other plan')
+
+    def test_shopping_plans_shows_progress(self):
+        ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            is_done=True,
+            deadline=self.deadline,
+        )
+        response = self.client.get(reverse('shopping_plans'))
+        self.assertContains(response, '2 products')
+        self.assertContains(response, '1 bought')
+        self.assertContains(response, 'Next deadline')
+
+    def test_plan_detail_marks_overdue_items(self):
+        ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Expired milk',
+            deadline=timezone.now() - timedelta(hours=1),
+        )
+        response = self.client.get(reverse('shopping_plan_detail', args=[self.plan.pk]))
+        self.assertContains(response, 'Overdue')
+
+    def test_plan_detail_shows_items(self):
+        response = self.client.get(reverse('shopping_plan_detail', args=[self.plan.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Milk')
+        self.assertContains(response, '1.50 l')
+        self.assertContains(response, 'Deadline')
+
+    def test_plan_add(self):
+        response = self.client.post(reverse('shopping_plan_add'), {
+            'name': 'Birthday party',
+            'description': 'Snacks and drinks',
+        })
+        self.assertEqual(response.status_code, 302)
+        plan = ShoppingPlan.objects.get(name='Birthday party')
+        self.assertEqual(plan.user, self.user)
+        self.assertRedirects(response, reverse('shopping_plan_detail', args=[plan.pk]))
+
+    def test_plan_add_rejects_empty_name(self):
+        response = self.client.post(reverse('shopping_plan_add'), {'name': ''})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ShoppingPlan.objects.filter(user=self.user).count(), 1)
+
+    def test_plan_edit(self):
+        response = self.client.post(reverse('shopping_plan_edit', args=[self.plan.pk]), {
+            'name': 'Updated groceries',
+            'description': 'Updated description',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.plan.refresh_from_db()
+        self.assertEqual(self.plan.name, 'Updated groceries')
+        self.assertEqual(self.plan.description, 'Updated description')
+
+    def test_plan_delete_shows_confirmation_on_get(self):
+        response = self.client.get(reverse('shopping_plan_delete', args=[self.plan.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Weekly groceries')
+        self.assertTrue(ShoppingPlan.objects.filter(pk=self.plan.pk).exists())
+
+    def test_plan_delete_on_post(self):
+        response = self.client.post(reverse('shopping_plan_delete', args=[self.plan.pk]))
+        self.assertRedirects(response, reverse('shopping_plans'))
+        self.assertFalse(ShoppingPlan.objects.filter(pk=self.plan.pk).exists())
+        self.assertFalse(ShoppingItem.objects.filter(plan_id=self.plan.pk).exists())
+
+    def test_plan_add_item(self):
+        response = self.client.post(reverse('shopping_item_add', args=[self.plan.pk]), {
+            'name': 'Bread',
+            'description': 'Whole grain',
+            'quantity': '2',
+            'unit': ShoppingUnit.PACK,
+            'deadline': deadline_input(self.deadline),
+        })
+        self.assertEqual(response.status_code, 302)
+        item = ShoppingItem.objects.get(name='Bread')
+        self.assertEqual(item.plan, self.plan)
+        self.assertEqual(item.quantity, Decimal('2.00'))
+        self.assertEqual(item.unit, ShoppingUnit.PACK)
+
+    def test_plan_add_item_accepts_iso_deadline(self):
+        response = self.client.post(reverse('shopping_item_add', args=[self.plan.pk]), {
+            'name': 'Cheese',
+            'quantity': '0.25',
+            'unit': ShoppingUnit.KG,
+            'deadline': self.deadline.isoformat(),
+        })
+        self.assertEqual(response.status_code, 302)
+        item = ShoppingItem.objects.get(name='Cheese')
+        self.assertEqual(item.deadline, self.deadline)
+
+    def test_plan_add_item_rejects_non_positive_quantity(self):
+        response = self.client.post(reverse('shopping_item_add', args=[self.plan.pk]), {
+            'name': 'Bread',
+            'quantity': '0',
+            'unit': ShoppingUnit.PACK,
+            'deadline': deadline_input(self.deadline),
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(ShoppingItem.objects.filter(name='Bread').exists())
+        self.assertContains(response, 'Quantity must be greater than zero.')
+
+    def test_plan_add_item_requires_deadline(self):
+        response = self.client.post(reverse('shopping_item_add', args=[self.plan.pk]), {
+            'name': 'Bread',
+            'quantity': '2',
+            'unit': ShoppingUnit.PACK,
+            'deadline': '',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(ShoppingItem.objects.filter(name='Bread').exists())
+
+    def test_item_edit(self):
+        response = self.client.post(reverse('shopping_item_edit', args=[self.item.pk]), {
+            'name': 'Oat milk',
+            'description': 'Unsweetened',
+            'quantity': '2',
+            'unit': ShoppingUnit.LITER,
+            'deadline': deadline_input(self.deadline),
+        })
+        self.assertEqual(response.status_code, 302)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.name, 'Oat milk')
+        self.assertEqual(self.item.quantity, Decimal('2.00'))
+
+    def test_item_delete_shows_confirmation_on_get(self):
+        response = self.client.get(reverse('shopping_item_delete', args=[self.item.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Milk')
+        self.assertTrue(ShoppingItem.objects.filter(pk=self.item.pk).exists())
+
+    def test_item_delete_on_post(self):
+        response = self.client.post(reverse('shopping_item_delete', args=[self.item.pk]))
+        self.assertRedirects(response, reverse('shopping_plan_detail', args=[self.plan.pk]))
+        self.assertFalse(ShoppingItem.objects.filter(pk=self.item.pk).exists())
+
+    def test_item_toggle(self):
+        response = self.client.post(reverse('shopping_item_toggle', args=[self.item.pk]))
+        self.assertRedirects(response, reverse('shopping_plan_detail', args=[self.plan.pk]))
+        self.item.refresh_from_db()
+        self.assertTrue(self.item.is_done)
+
+        self.client.post(reverse('shopping_item_toggle', args=[self.item.pk]))
+        self.item.refresh_from_db()
+        self.assertFalse(self.item.is_done)
+
+    def test_item_toggle_requires_post(self):
+        response = self.client.get(reverse('shopping_item_toggle', args=[self.item.pk]))
+        self.assertEqual(response.status_code, 405)
+
+    def test_other_user_cannot_access_plan(self):
+        detail_url = reverse('shopping_plan_detail', args=[self.other_plan.pk])
+        edit_url = reverse('shopping_plan_edit', args=[self.other_plan.pk])
+        delete_url = reverse('shopping_plan_delete', args=[self.other_plan.pk])
+        item_add_url = reverse('shopping_item_add', args=[self.other_plan.pk])
+
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        self.assertEqual(self.client.get(edit_url).status_code, 404)
+        self.assertEqual(self.client.get(delete_url).status_code, 404)
+        self.assertEqual(self.client.get(item_add_url).status_code, 404)
+
+    def test_other_user_cannot_access_item(self):
+        other_item = ShoppingItem.objects.create(
+            plan=self.other_plan,
+            name='Other item',
+            deadline=self.deadline,
+        )
+        edit_url = reverse('shopping_item_edit', args=[other_item.pk])
+        delete_url = reverse('shopping_item_delete', args=[other_item.pk])
+        toggle_url = reverse('shopping_item_toggle', args=[other_item.pk])
+
+        self.assertEqual(self.client.get(edit_url).status_code, 404)
+        self.assertEqual(self.client.get(delete_url).status_code, 404)
+        self.assertEqual(self.client.post(toggle_url).status_code, 404)

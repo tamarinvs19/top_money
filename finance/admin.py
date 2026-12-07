@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from finance.models import Bank, InvitationCode
+from finance.models import Bank, InvitationCode, ShoppingItem, ShoppingPlan
 
 
 @admin.register(Bank)
@@ -44,3 +44,22 @@ class InvitationCodeAdmin(admin.ModelAdmin):
         if not change and not obj.code:
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
+
+
+class ShoppingItemInline(admin.TabularInline):
+    model = ShoppingItem
+    extra = 0
+    fields = ['name', 'quantity', 'unit', 'deadline', 'is_done']
+
+
+@admin.register(ShoppingPlan)
+class ShoppingPlanAdmin(admin.ModelAdmin):
+    list_display = ['name', 'user', 'items_count', 'created_at']
+    list_filter = ['created_at']
+    search_fields = ['name', 'user__username']
+    readonly_fields = ['created_at', 'updated_at']
+    inlines = [ShoppingItemInline]
+
+    @admin.display(description='Products')
+    def items_count(self, obj):
+        return obj.items.count()

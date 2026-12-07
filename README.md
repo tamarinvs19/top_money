@@ -6,6 +6,7 @@ A Django-based web application for managing personal finances with support for m
 
 - **Multi-asset management**: Support for cash, debit/credit cards, deposits, e-wallets, brokerage accounts, and savings accounts
 - **Transaction tracking**: Record refills (income), waste (expenses), and transfers between assets
+- **Shopping plans**: Keep lists of products to buy with quantities, units, and deadlines
 - **Category-based organization**: Predefined categories for expenses and income
 - **Import/Export**: Load transactions from Excel (.xlsx) or CSV files, export to Excel
 - **User authentication**: Secure account management with Django's built-in auth system
@@ -89,6 +90,32 @@ python manage.py runserver
 
 Visit http://localhost:8000 in your browser.
 
+### Debug environment
+
+The repository includes a tracked `.env.debug` file with debug-only settings.
+It enables Django's debug mode and allows local hosts. Start the development
+server with the debug environment using:
+
+```bash
+./run_debug.sh
+```
+
+The script uses `.venv/bin/python` when available and accepts regular
+`runserver` arguments:
+
+```bash
+./run_debug.sh 0.0.0.0:8000
+```
+
+To start Django manually with the debug environment:
+
+```bash
+DJANGO_ENV_FILE=.env.debug .venv/bin/python manage.py runserver
+```
+
+`DJANGO_ENV_FILE` can point to any env file. Without it, Django loads `.env` as
+before. Never use `.env.debug` or its secret key in production.
+
 ## Production Deployment
 
 ### 1. Install Gunicorn
@@ -171,6 +198,16 @@ server {
 | `REFILL` | Money coming in (income, deposit) |
 | `WASTE` | Money going out (expense) |
 | `TRANSFER` | Money between assets |
+
+## Shopping Plans
+
+Shopping plans are personal lists of products to buy. Open **Shopping** in the
+navigation to create a plan, then add products with a name, optional note,
+quantity, unit (pieces, packs, kg, g, l, ml), and a deadline. Products can be
+marked as bought, edited, or deleted.
+
+See [docs/shopping_plans.md](docs/shopping_plans.md) for the model and route
+reference.
 
 ## Import/Export
 

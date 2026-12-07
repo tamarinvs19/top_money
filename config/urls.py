@@ -42,6 +42,16 @@ urlpatterns = [
     path('asset/<uuid:pk>/edit/', views.asset_edit, name='asset_edit'),
     path('asset/<uuid:pk>/delete/', views.asset_delete, name='asset_delete'),
     
+    path('shopping/', views.shopping_plans, name='shopping_plans'),
+    path('shopping/add/', views.shopping_plan_add, name='shopping_plan_add'),
+    path('shopping/<uuid:pk>/', views.shopping_plan_detail, name='shopping_plan_detail'),
+    path('shopping/<uuid:pk>/edit/', views.shopping_plan_edit, name='shopping_plan_edit'),
+    path('shopping/<uuid:pk>/delete/', views.shopping_plan_delete, name='shopping_plan_delete'),
+    path('shopping/<uuid:plan_pk>/item/add/', views.shopping_item_add, name='shopping_item_add'),
+    path('shopping/item/<uuid:pk>/edit/', views.shopping_item_edit, name='shopping_item_edit'),
+    path('shopping/item/<uuid:pk>/delete/', views.shopping_item_delete, name='shopping_item_delete'),
+    path('shopping/item/<uuid:pk>/toggle/', views.shopping_item_toggle, name='shopping_item_toggle'),
+
     path('banks/', views.banks, name='banks'),
     path('bank/add/', views.bank_add, name='bank_add'),
     path('bank/<int:pk>/edit/', views.bank_edit, name='bank_edit'),

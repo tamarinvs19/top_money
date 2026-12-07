@@ -69,6 +69,7 @@
             <a class="nav-link" href="{% url 'transactions' %}">Transactions</a>
             <a class="nav-link" href="{% url 'statistics' %}">Statistics</a>
             <a class="nav-link" href="{% url 'assets' %}">Assets</a>
+            <a class="nav-link" href="{% url 'shopping_plans' %}">Shopping</a>
             <a class="nav-link" href="{% url 'banks' %}">Banks</a>
             <a class="nav-link" href="{% url 'cashback_overview' %}">Cashback</a>
             <a class="nav-link" href="{% url 'profile' %}">Profile</a>
@@ -103,6 +104,12 @@
             <a class="nav-link py-1 d-block" href="{% url 'banks' %}">
               <i class="bi bi-bank d-block" style="font-size: 1rem;"></i>
               <small style="font-size: 0.5rem;">Banks</small>
+            </a>
+          </div>
+          <div class="col">
+            <a class="nav-link py-1 d-block" href="{% url 'shopping_plans' %}">
+              <i class="bi bi-basket d-block" style="font-size: 1rem;"></i>
+              <small style="font-size: 0.5rem;">Shop</small>
             </a>
           </div>
           <div class="col">

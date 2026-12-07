@@ -1,0 +1,52 @@
+# Shopping Plans
+
+Shopping plans let a user keep named lists of products to buy. Each product has
+a text name, an optional note, a quantity with a unit, and a deadline.
+
+## Models
+
+### ShoppingPlan
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | UUID | Primary key |
+| `user` | ForeignKey(User) | Owner of the plan |
+| `name` | CharField(200) | Plan name |
+| `description` | TextField | Optional notes |
+| `created_at` | DateTime | Creation timestamp |
+| `updated_at` | DateTime | Last update timestamp |
+
+### ShoppingItem
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | UUID | Primary key |
+| `plan` | ForeignKey(ShoppingPlan) | Parent plan (cascade delete) |
+| `name` | CharField(200) | Product text representation |
+| `description` | TextField | Optional notes, brand, etc. |
+| `quantity` | Decimal(10,2) | Amount, must be greater than zero |
+| `unit` | Enum | `PIECE`, `PACK`, `KG`, `GRAM`, `LITER`, `MILLILITER` |
+| `deadline` | DateTime | When the product should be bought |
+| `is_done` | Boolean | Whether the product is already bought |
+| `created_at` | DateTime | Creation timestamp |
+| `updated_at` | DateTime | Last update timestamp |
+
+Items are ordered by deadline. A plan's products are deleted together with the
+plan.
+
+## Routes
+
+| URL | View | Purpose |
+| --- | --- | --- |
+| `/shopping/` | `shopping_plans` | List plans with progress and next deadline |
+| `/shopping/add/` | `shopping_plan_add` | Create a plan |
+| `/shopping/<uuid>/` | `shopping_plan_detail` | Show plan products |
+| `/shopping/<uuid>/edit/` | `shopping_plan_edit` | Edit a plan |
+| `/shopping/<uuid>/delete/` | `shopping_plan_delete` | Confirm and delete a plan |
+| `/shopping/<uuid>/item/add/` | `shopping_item_add` | Add a product |
+| `/shopping/item/<uuid>/edit/` | `shopping_item_edit` | Edit a product |
+| `/shopping/item/<uuid>/delete/` | `shopping_item_delete` | Confirm and delete a product |
+| `/shopping/item/<uuid>/toggle/` | `shopping_item_toggle` | Mark a product as bought or not bought |
+
+All routes require authentication. Plans and products are scoped to the
+requesting user; accessing another user's object returns 404.

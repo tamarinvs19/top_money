@@ -14,10 +14,19 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
-
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load environment variables from .env by default. Set DJANGO_ENV_FILE to use
+# an alternative file, for example: DJANGO_ENV_FILE=.env.debug
+env_file = os.getenv('DJANGO_ENV_FILE')
+if env_file:
+    env_path = Path(env_file)
+    if not env_path.is_absolute():
+        env_path = BASE_DIR / env_path
+    load_dotenv(env_path)
+else:
+    load_dotenv()
 
 
 # Quick-start development settings - unsuitable for production

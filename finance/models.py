@@ -562,3 +562,62 @@ class InvitationCode(models.Model):
         import secrets
         code = secrets.token_urlsafe(16)
         return cls.objects.create(code=code, created_by=created_by)
+
+
+class ShoppingUnit(models.TextChoices):
+    PIECE = 'PIECE', 'pcs'
+    PACK = 'PACK', 'pack'
+    KG = 'KG', 'kg'
+    GRAM = 'GRAM', 'g'
+    LITER = 'LITER', 'l'
+    MILLILITER = 'MILLILITER', 'ml'
+
+
+class ShoppingPlan(models.Model):
+    """A named list of products a user is going to buy."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='shopping_plans')
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def item_count(self):
+        return self.items.count()
+
+    @property
+    def completed_count(self):
+        return self.items.filter(is_done=True).count()
+
+
+class ShoppingItem(models.Model):
+    """A single product in a shopping plan."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    plan = models.ForeignKey(ShoppingPlan, on_delete=models.CASCADE, related_name='items')
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    quantity = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('1'))
+    unit = models.CharField(max_length=16, choices=ShoppingUnit.choices, default=ShoppingUnit.PIECE)
+    deadline = models.DateTimeField()
+    is_done = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['deadline', 'created_at']
+
+    def __str__(self):
+        return f'{self.name} ({self.quantity} {self.get_unit_display()})'
+
+    @property
+    def is_overdue(self):
+        return not self.is_done and self.deadline < timezone.now()

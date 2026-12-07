@@ -12,6 +12,7 @@ from django.db import models
 from django.http import JsonResponse, HttpResponse
 from django.conf import settings
 from django import forms
+from django.views.decorators.http import require_POST
 from urllib.parse import urlencode
 import os
 import shutil
@@ -19,6 +20,8 @@ import shutil
 from finance.models import Asset, Transaction, AssetType, TransactionType, WasteCategory, RefillCategory, BrokerageAccountType, get_asset_type_label
 from finance.models import CashAsset, DebitCardAsset, DepositAsset, CreditCardAsset, BrokerageAsset, SavingAccount, EWalletAsset, Bank, BANKS, BankAsset, Provider, PROVIDERS, CashbackCategory
 from finance.models import InvitationCode, BankCashbackCategory, BankCashbackMonth, BankCashbackSelection, CashbackCategory, BankCashbackMonthCategory, RecentAsset
+from finance.models import ShoppingPlan, ShoppingItem
+from finance.forms import ShoppingItemForm, ShoppingPlanForm
 from finance.exchange_rate import ExchangeRateService
 from finance.currency import CurrencyConverter
 
@@ -1658,3 +1661,126 @@ def cashback_category_edit(request, pk):
         'icons': icons,
         'colors': colors,
     })
+
+
+@login_required
+def shopping_plans(request):
+    plans = (
+        ShoppingPlan.objects
+        .filter(user=request.user)
+        .annotate(
+            total_items=models.Count('items'),
+            done_items=models.Count('items', filter=models.Q(items__is_done=True)),
+            next_deadline=models.Min('items__deadline', filter=models.Q(items__is_done=False)),
+        )
+    )
+    return render(request, 'shopping_plans.html', {'plans': plans})
+
+
+@login_required
+def shopping_plan_add(request):
+    if request.method == 'POST':
+        form = ShoppingPlanForm(request.POST)
+        if form.is_valid():
+            plan = form.save(commit=False)
+            plan.user = request.user
+            plan.save()
+            return redirect('shopping_plan_detail', pk=plan.pk)
+    else:
+        form = ShoppingPlanForm()
+    return render(request, 'shopping_plan_form.html', {'form': form})
+
+
+@login_required
+def shopping_plan_detail(request, pk):
+    plan = get_object_or_404(ShoppingPlan, pk=pk, user=request.user)
+    items = plan.items.all()
+    total_items = items.count()
+    done_items = items.filter(is_done=True).count()
+    return render(request, 'shopping_plan_detail.html', {
+        'plan': plan,
+        'items': items,
+        'total_items': total_items,
+        'done_items': done_items,
+    })
+
+
+@login_required
+def shopping_plan_edit(request, pk):
+    plan = get_object_or_404(ShoppingPlan, pk=pk, user=request.user)
+    if request.method == 'POST':
+        form = ShoppingPlanForm(request.POST, instance=plan)
+        if form.is_valid():
+            form.save()
+            return redirect('shopping_plan_detail', pk=plan.pk)
+    else:
+        form = ShoppingPlanForm(instance=plan)
+    return render(request, 'shopping_plan_form.html', {'form': form, 'plan': plan})
+
+
+@login_required
+def shopping_plan_delete(request, pk):
+    plan = get_object_or_404(ShoppingPlan, pk=pk, user=request.user)
+    if request.method == 'POST':
+        plan.delete()
+        return redirect('shopping_plans')
+    return render(request, 'confirm_delete.html', {
+        'object': plan,
+        'object_type': 'shopping plan',
+        'cancel_url': reverse('shopping_plan_detail', kwargs={'pk': plan.pk}),
+    })
+
+
+@login_required
+def shopping_item_add(request, plan_pk):
+    plan = get_object_or_404(ShoppingPlan, pk=plan_pk, user=request.user)
+    if request.method == 'POST':
+        form = ShoppingItemForm(request.POST)
+        if form.is_valid():
+            item = form.save(commit=False)
+            item.plan = plan
+            item.save()
+            return redirect('shopping_plan_detail', pk=plan.pk)
+    else:
+        form = ShoppingItemForm()
+    return render(request, 'shopping_item_form.html', {'form': form, 'plan': plan})
+
+
+@login_required
+def shopping_item_edit(request, pk):
+    item = get_object_or_404(ShoppingItem, pk=pk, plan__user=request.user)
+    if request.method == 'POST':
+        form = ShoppingItemForm(request.POST, instance=item)
+        if form.is_valid():
+            form.save()
+            return redirect('shopping_plan_detail', pk=item.plan_id)
+    else:
+        form = ShoppingItemForm(instance=item)
+    return render(request, 'shopping_item_form.html', {
+        'form': form,
+        'plan': item.plan,
+        'item': item,
+    })
+
+
+@login_required
+def shopping_item_delete(request, pk):
+    item = get_object_or_404(ShoppingItem, pk=pk, plan__user=request.user)
+    plan = item.plan
+    if request.method == 'POST':
+        item.delete()
+        return redirect('shopping_plan_detail', pk=plan.pk)
+    return render(request, 'confirm_delete.html', {
+        'object': item,
+        'object_type': 'product',
+        'cancel_url': reverse('shopping_plan_detail', kwargs={'pk': plan.pk}),
+    })
+
+
+@login_required
+@require_POST
+def shopping_item_toggle(request, pk):
+    item = get_object_or_404(ShoppingItem, pk=pk, plan__user=request.user)
+    item.is_done = not item.is_done
+    item.save(update_fields=['is_done', 'updated_at'])
+    return redirect('shopping_plan_detail', pk=item.plan_id)
