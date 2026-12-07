@@ -49,7 +49,7 @@ class InvitationCodeAdmin(admin.ModelAdmin):
 class ShoppingItemInline(admin.TabularInline):
     model = ShoppingItem
     extra = 0
-    fields = ['name', 'quantity', 'unit', 'deadline', 'is_done']
+    fields = ['name', 'quantity', 'unit', 'deadline', 'is_done', 'photo']
 
 
 @admin.register(ShoppingPlan)

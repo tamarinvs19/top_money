@@ -7,7 +7,7 @@
       <div class="card-body">
         <h4 class="mb-1">{% if item %}Edit Product{% else %}Add Product{% endif %}</h4>
         <p class="text-muted mb-4">Plan: <a href="{% url 'shopping_plan_detail' plan.pk %}">{{ plan.name }}</a></p>
-        <form method="post">
+        <form method="post" enctype="multipart/form-data">
           {% csrf_token %}
           {% if form.non_field_errors %}
           <div class="alert alert-danger">{{ form.non_field_errors }}</div>
@@ -31,7 +31,45 @@
                 </div>
               </div>
             </div>
-            {% elif field.name != 'unit' %}
+            {% elif field.name == 'unit' %}
+            {% elif field.name == 'deadline' %}
+            <div class="mb-3">
+              <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              <div class="d-flex flex-wrap align-items-center gap-1 mt-2">
+                <span class="small text-muted me-1">Today:</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="08:00" aria-label="Today at 08:00">08:00</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="17:00" aria-label="Today at 17:00">17:00</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="23:59" aria-label="Today at 23:59">23:59</button>
+                <span class="small text-muted ms-2 me-1">Tomorrow:</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="08:00" aria-label="Tomorrow at 08:00">08:00</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="17:00" aria-label="Tomorrow at 17:00">17:00</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="23:59" aria-label="Tomorrow at 23:59">23:59</button>
+              </div>
+              {% if field.help_text %}
+              <div class="form-text">{{ field.help_text }}</div>
+              {% endif %}
+              {% for error in field.errors %}
+              <div class="invalid-feedback d-block">{{ error }}</div>
+              {% endfor %}
+            </div>
+            {% elif field.name == 'photo' %}
+            <div class="mb-3">
+              <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              <div class="form-text">Optional photo of the product.</div>
+              {% if item.photo %}
+              <div class="mt-2">
+                <img src="{{ item.photo.url }}" alt="Current photo of {{ item.name }}" class="rounded border" style="max-width: 160px; max-height: 160px; object-fit: cover;">
+                <div class="small text-muted">Current photo</div>
+              </div>
+              {% endif %}
+              <img id="photoPreview" alt="Selected photo preview" class="rounded border mt-2 d-none" style="max-width: 160px; max-height: 160px; object-fit: cover;">
+              {% for error in field.errors %}
+              <div class="invalid-feedback d-block">{{ error }}</div>
+              {% endfor %}
+            </div>
+            {% else %}
             <div class="mb-3">
               <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
               {{ field }}
@@ -53,4 +91,37 @@
     </div>
   </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const deadlineInput = document.getElementById('id_deadline');
+  document.querySelectorAll('.deadline-preset').forEach(function (button) {
+    button.addEventListener('click', function () {
+      const date = new Date();
+      date.setDate(date.getDate() + Number(button.dataset.dayOffset));
+      const day = [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+      ].join('-');
+      deadlineInput.value = day + 'T' + button.dataset.time;
+    });
+  });
+
+  const photoInput = document.getElementById('id_photo');
+  const photoPreview = document.getElementById('photoPreview');
+  if (photoInput && photoPreview) {
+    photoInput.addEventListener('change', function () {
+      const file = photoInput.files && photoInput.files[0];
+      if (!file) {
+        photoPreview.classList.add('d-none');
+        photoPreview.removeAttribute('src');
+        return;
+      }
+      photoPreview.src = URL.createObjectURL(file);
+      photoPreview.classList.remove('d-none');
+    });
+  }
+});
+</script>
 {% endblock %}

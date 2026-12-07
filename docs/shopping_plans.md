@@ -27,6 +27,7 @@ a text name, an optional note, a quantity with a unit, and a deadline.
 | `quantity` | Decimal(10,2) | Amount, must be greater than zero |
 | `unit` | Enum | `PIECE`, `PACK`, `KG`, `GRAM`, `LITER`, `MILLILITER` |
 | `deadline` | DateTime | When the product should be bought |
+| `photo` | ImageField | Optional product photo stored under `MEDIA_ROOT/shopping_items/` |
 | `is_done` | Boolean | Whether the product is already bought |
 | `created_at` | DateTime | Creation timestamp |
 | `updated_at` | DateTime | Last update timestamp |
@@ -50,3 +51,14 @@ plan.
 
 All routes require authentication. Plans and products are scoped to the
 requesting user; accessing another user's object returns 404.
+
+## Product form
+
+- The deadline field has quick buttons for today and tomorrow at 08:00, 17:00,
+  and 23:59. The buttons fill the `datetime-local` input in the browser's local
+  time zone.
+- The photo field is optional. A selected image is previewed before saving, and
+  the saved photo is shown as a thumbnail in the plan and as the current photo
+  on the edit form.
+- Photos are served from `MEDIA_URL`; make sure `MEDIA_ROOT` is writable and
+  media files are served in production.

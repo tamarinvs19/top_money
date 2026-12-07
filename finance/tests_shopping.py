@@ -1,8 +1,11 @@
 from datetime import timedelta
 from decimal import Decimal
+import shutil
+import tempfile
 
 from django.contrib.auth.models import User
-from django.test import Client, TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -160,6 +163,16 @@ class ShoppingPlanViewsTest(TestCase):
         self.assertContains(response, '1.50 l')
         self.assertContains(response, 'Deadline')
 
+    def test_item_form_has_deadline_presets(self):
+        response = self.client.get(reverse('shopping_item_add', args=[self.plan.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'class="btn btn-sm btn-outline-secondary deadline-preset"', count=6)
+        self.assertContains(response, 'data-day-offset="0"', count=3)
+        self.assertContains(response, 'data-day-offset="1"', count=3)
+        self.assertContains(response, 'data-time="08:00"', count=2)
+        self.assertContains(response, 'data-time="17:00"', count=2)
+        self.assertContains(response, 'data-time="23:59"', count=2)
+
     def test_plan_add(self):
         response = self.client.post(reverse('shopping_plan_add'), {
             'name': 'Birthday party',
@@ -305,3 +318,96 @@ class ShoppingPlanViewsTest(TestCase):
         self.assertEqual(self.client.get(edit_url).status_code, 404)
         self.assertEqual(self.client.get(delete_url).status_code, 404)
         self.assertEqual(self.client.post(toggle_url).status_code, 404)
+
+
+class ShoppingPhotoTest(TestCase):
+    PNG_BYTES = (
+        b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01'
+        b'\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01'
+        b'\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82'
+    )
+
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='testuser', password='testpass123')
+        self.plan = ShoppingPlan.objects.create(user=self.user, name='Weekly groceries')
+        self.deadline = timezone.now() + timedelta(days=1)
+        self.client.login(username='testuser', password='testpass123')
+        self.media_root = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media_root)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(shutil.rmtree, self.media_root, True)
+
+    def item_data(self, **overrides):
+        data = {
+            'name': 'Milk',
+            'quantity': '1',
+            'unit': ShoppingUnit.LITER,
+            'deadline': deadline_input(self.deadline),
+        }
+        data.update(overrides)
+        return data
+
+    def test_item_can_be_created_with_photo(self):
+        upload = SimpleUploadedFile('milk.png', self.PNG_BYTES, content_type='image/png')
+        response = self.client.post(
+            reverse('shopping_item_add', args=[self.plan.pk]),
+            self.item_data(photo=upload),
+        )
+        self.assertEqual(response.status_code, 302)
+        item = ShoppingItem.objects.get(name='Milk')
+        self.assertTrue(item.photo.name.startswith('shopping_items/'))
+
+        response = self.client.get(reverse('shopping_plan_detail', args=[self.plan.pk]))
+        self.assertContains(response, item.photo.url)
+        self.assertContains(response, 'Photo of Milk')
+
+    def test_item_photo_is_optional(self):
+        response = self.client.post(
+            reverse('shopping_item_add', args=[self.plan.pk]),
+            self.item_data(),
+        )
+        self.assertEqual(response.status_code, 302)
+        item = ShoppingItem.objects.get(name='Milk')
+        self.assertFalse(item.photo)
+
+    def test_invalid_photo_is_rejected(self):
+        upload = SimpleUploadedFile('notes.txt', b'not an image', content_type='text/plain')
+        response = self.client.post(
+            reverse('shopping_item_add', args=[self.plan.pk]),
+            self.item_data(photo=upload),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(ShoppingItem.objects.filter(name='Milk').exists())
+        self.assertContains(response, 'valid image')
+
+    def test_edit_form_shows_saved_photo_preview(self):
+        item = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Milk',
+            deadline=self.deadline,
+            photo=SimpleUploadedFile('milk.png', self.PNG_BYTES, content_type='image/png'),
+        )
+        response = self.client.get(reverse('shopping_item_edit', args=[item.pk]))
+        self.assertContains(response, item.photo.url)
+        self.assertContains(response, 'id="photoPreview"')
+        self.assertContains(response, 'enctype="multipart/form-data"')
+
+    def test_item_photo_can_be_replaced(self):
+        item = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Milk',
+            deadline=self.deadline,
+            photo=SimpleUploadedFile('milk.png', self.PNG_BYTES, content_type='image/png'),
+        )
+        old_name = item.photo.name
+        upload = SimpleUploadedFile('new-milk.png', self.PNG_BYTES, content_type='image/png')
+        response = self.client.post(
+            reverse('shopping_item_edit', args=[item.pk]),
+            self.item_data(photo=upload),
+        )
+        self.assertEqual(response.status_code, 302)
+        item.refresh_from_db()
+        self.assertNotEqual(item.photo.name, old_name)
+        self.assertTrue(item.photo.name.startswith('shopping_items/'))

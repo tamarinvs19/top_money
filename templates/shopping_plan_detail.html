@@ -52,6 +52,11 @@
             {% if item.is_done %}<i class="bi bi-check-circle-fill"></i>{% else %}<i class="bi bi-circle"></i>{% endif %}
           </button>
         </form>
+        {% if item.photo %}
+        <a href="{{ item.photo.url }}" target="_blank" rel="noopener" title="Open photo">
+          <img src="{{ item.photo.url }}" alt="Photo of {{ item.name }}" class="rounded border" style="width: 56px; height: 56px; object-fit: cover;">
+        </a>
+        {% endif %}
         <div class="flex-grow-1">
           <div class="d-flex flex-wrap align-items-center gap-2">
             <strong class="{% if item.is_done %}text-decoration-line-through text-muted{% endif %}">{{ item.name }}</strong>

@@ -1735,7 +1735,7 @@ def shopping_plan_delete(request, pk):
 def shopping_item_add(request, plan_pk):
     plan = get_object_or_404(ShoppingPlan, pk=plan_pk, user=request.user)
     if request.method == 'POST':
-        form = ShoppingItemForm(request.POST)
+        form = ShoppingItemForm(request.POST, request.FILES)
         if form.is_valid():
             item = form.save(commit=False)
             item.plan = plan
@@ -1750,7 +1750,7 @@ def shopping_item_add(request, plan_pk):
 def shopping_item_edit(request, pk):
     item = get_object_or_404(ShoppingItem, pk=pk, plan__user=request.user)
     if request.method == 'POST':
-        form = ShoppingItemForm(request.POST, instance=item)
+        form = ShoppingItemForm(request.POST, request.FILES, instance=item)
         if form.is_valid():
             form.save()
             return redirect('shopping_plan_detail', pk=item.plan_id)

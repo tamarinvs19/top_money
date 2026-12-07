@@ -43,7 +43,7 @@ class ShoppingItemForm(forms.ModelForm):
 
     class Meta:
         model = ShoppingItem
-        fields = ['name', 'description', 'quantity', 'unit', 'deadline']
+        fields = ['name', 'description', 'quantity', 'unit', 'deadline', 'photo']
         widgets = {
             'name': forms.TextInput(attrs={
                 'class': 'form-control',
@@ -61,6 +61,10 @@ class ShoppingItemForm(forms.ModelForm):
                 'min': '0.01',
             }),
             'unit': forms.Select(attrs={'class': 'form-select'}),
+            'photo': forms.ClearableFileInput(attrs={
+                'class': 'form-control',
+                'accept': 'image/*',
+            }),
         }
 
     def clean_quantity(self):
