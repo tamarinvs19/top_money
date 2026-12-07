@@ -36,15 +36,19 @@
             <div class="mb-3">
               <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
               {{ field }}
-              <div class="d-flex flex-wrap align-items-center gap-1 mt-2">
-                <span class="small text-muted me-1">Today:</span>
-                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="08:00" aria-label="Today at 08:00">08:00</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="17:00" aria-label="Today at 17:00">17:00</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="23:59" aria-label="Today at 23:59">23:59</button>
-                <span class="small text-muted ms-2 me-1">Tomorrow:</span>
-                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="08:00" aria-label="Tomorrow at 08:00">08:00</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="17:00" aria-label="Tomorrow at 17:00">17:00</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="23:59" aria-label="Tomorrow at 23:59">23:59</button>
+              <div class="mt-2">
+                <div class="d-flex flex-wrap align-items-center gap-1">
+                  <span class="small text-muted me-1">Today:</span>
+                  <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="08:00" aria-label="Today at 08:00">08:00</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="17:00" aria-label="Today at 17:00">17:00</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="0" data-time="23:59" aria-label="Today at 23:59">23:59</button>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                  <span class="small text-muted me-1">Tomorrow:</span>
+                  <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="08:00" aria-label="Tomorrow at 08:00">08:00</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="17:00" aria-label="Tomorrow at 17:00">17:00</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary deadline-preset" data-day-offset="1" data-time="23:59" aria-label="Tomorrow at 23:59">23:59</button>
+                </div>
               </div>
               {% if field.help_text %}
               <div class="form-text">{{ field.help_text }}</div>
