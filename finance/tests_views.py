@@ -126,6 +126,31 @@ class TransactionViewsTest(TestCase):
         response = self.client.get(reverse('transaction_add'))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Add Transaction')
+
+    def test_transaction_form_has_no_time_and_amount_follows_date(self):
+        response = self.client.get(reverse('transaction_add'))
+        content = response.content.decode()
+
+        self.assertNotContains(response, 'name="time"')
+        self.assertNotContains(response, 'type="time"')
+        self.assertLess(content.index('name="date"'), content.index('name="amount"'))
+        self.assertLess(content.index('name="amount"'), content.index('name="type"'))
+
+    def test_transaction_add_defaults_to_noon(self):
+        response = self.client.post(reverse('transaction_add'), {
+            'type': TransactionType.REFILL,
+            'amount': '3000',
+            'currency': 'RUB',
+            'category': 'Test',
+            'description': 'Noon default',
+            'date': '2026-02-18',
+            'to_asset': self.asset.pk,
+        })
+
+        self.assertEqual(response.status_code, 302)
+        transaction = Transaction.objects.get(description='Noon default')
+        local_date = timezone.localtime(transaction.date)
+        self.assertEqual((local_date.hour, local_date.minute), (12, 0))
     
     def test_transaction_add_post(self):
         response = self.client.post(reverse('transaction_add'), {
@@ -182,6 +207,30 @@ class TransactionViewsTest(TestCase):
         transaction.refresh_from_db()
         self.assertEqual(transaction.amount, Decimal('500.00'))
         self.assertEqual(transaction.category, 'Updated')
+
+    def test_transaction_edit_preserves_time_when_not_submitted(self):
+        transaction = Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.REFILL,
+            amount=Decimal('1000.00'),
+            currency='RUB',
+            to_asset=self.asset,
+            date=make_aware(datetime(2026, 3, 1, 18, 30)),
+        )
+        url = reverse('transaction_edit', args=[transaction.pk])
+        response = self.client.post(url, {
+            'type': TransactionType.REFILL,
+            'amount': '1000',
+            'currency': 'RUB',
+            'category': '',
+            'description': '',
+            'date': '2026-03-02',
+            'to_asset': self.asset.pk,
+        })
+        self.assertEqual(response.status_code, 302)
+        transaction.refresh_from_db()
+        local_date = timezone.localtime(transaction.date)
+        self.assertEqual((local_date.hour, local_date.minute), (18, 30))
     
     def test_transaction_edit_other_user_forbidden(self):
         other_user = User.objects.create_user(username='other', password='otherpass')

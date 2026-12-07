@@ -27,6 +27,9 @@ from finance.exchange_rate import ExchangeRateService
 from finance.currency import CurrencyConverter
 
 
+DEFAULT_TRANSACTION_TIME = '12:00'
+
+
 def transaction_amount_in_rub(transaction):
     if transaction.currency == CurrencyConverter.BASE_CURRENCY:
         return transaction.amount
@@ -202,14 +205,12 @@ def transactions(request, year=None, month=None, asset_uuid=None):
 
 @login_required
 def transaction_add(request, year=None, month=None, day=None):
-    initial_date = None
-    now = datetime.now()
     if year and month and day:
-        initial_date = make_aware(datetime(int(year), int(month), int(day), now.hour, now.minute))
+        initial_date = make_aware(datetime(int(year), int(month), int(day), 12, 0))
     elif year and month:
-        initial_date = make_aware(datetime(int(year), int(month), 1, now.hour, now.minute))
+        initial_date = make_aware(datetime(int(year), int(month), 1, 12, 0))
     else:
-        initial_date = make_aware(now)
+        initial_date = make_aware(datetime.now().replace(hour=12, minute=0, second=0, microsecond=0))
     
     assets = RecentAsset.order_assets(
         request.user,
@@ -223,7 +224,7 @@ def transaction_add(request, year=None, month=None, day=None):
         category = request.POST.get('category') or ''
         description = request.POST.get('description')
         date_str = request.POST.get('date')
-        time_str = request.POST.get('time', '00:00')
+        time_str = request.POST.get('time') or DEFAULT_TRANSACTION_TIME
         date = make_aware(datetime.strptime(f'{date_str} {time_str}', '%Y-%m-%d %H:%M'))
         
         from_asset_id = request.POST.get('from_asset')
@@ -261,7 +262,6 @@ def transaction_add(request, year=None, month=None, day=None):
         'transaction_categories': WasteCategory.choices,
         'refill_categories': RefillCategory.choices,
         'initial_date': initial_date.strftime('%Y-%m-%d'),
-        'initial_time': initial_date.strftime('%H:%M'),
         'cancel_url': f'{cancel_url}#day-{initial_date.strftime("%Y-%m-%d")}',
     })
 
@@ -280,7 +280,8 @@ def transaction_edit(request, pk):
         transaction.currency = request.POST.get('currency')
         transaction.category = request.POST.get('category') or ''
         transaction.description = request.POST.get('description')
-        transaction.date = make_aware(datetime.strptime(f"{request.POST.get('date')} {request.POST.get('time', '00:00')}", '%Y-%m-%d %H:%M'))
+        time_str = request.POST.get('time') or timezone.localtime(transaction.date).strftime('%H:%M')
+        transaction.date = make_aware(datetime.strptime(f"{request.POST.get('date')} {time_str}", '%Y-%m-%d %H:%M'))
         
         from_asset_id = request.POST.get('from_asset')
         to_asset_id = request.POST.get('to_asset')
@@ -310,7 +311,6 @@ def transaction_edit(request, pk):
         'transaction_categories': WasteCategory.choices,
         'refill_categories': RefillCategory.choices,
         'initial_date': transaction.date.strftime('%Y-%m-%d'),
-        'initial_time': transaction.date.strftime('%H:%M'),
         'cancel_url': f'{cancel_url}#day-{transaction.date.strftime("%Y-%m-%d")}',
     })
 
