@@ -1714,6 +1714,14 @@ class BankImageMediaTest(TestCase):
 
         self.assertContains(response, '/static/banks/sberbank.svg')
 
+    def test_bank_logo_has_rounded_corners(self):
+        Bank.objects.create(name='Media Bank', image='banks/media.png')
+
+        response = self.client.get(reverse('banks'))
+
+        self.assertContains(response, 'class="bank-logo"')
+        self.assertContains(response, 'border-radius: 18.75%')
+
     def test_migrated_bundled_logo_uses_static_url(self):
         Bank.objects.create(name='Sberbank', image='banks/sberbank.svg')
 

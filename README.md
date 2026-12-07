@@ -203,8 +203,9 @@ server {
 
 Shopping plans are personal lists of products to buy. Open **Shopping** in the
 navigation to create a plan, then add products with a name, optional note,
-quantity, unit (pieces, packs, kg, g, l, ml), and a deadline. Products can be
-marked as bought, edited, or deleted.
+quantity, unit (pieces, packs, kg, g, l, ml), deadline, and optional photo.
+Deadline quick buttons cover today and tomorrow at 08:00, 17:00, and 23:59.
+Products can be marked as bought, edited, or deleted.
 
 See [docs/shopping_plans.md](docs/shopping_plans.md) for the model and route
 reference.

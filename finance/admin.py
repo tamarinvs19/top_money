@@ -15,7 +15,7 @@ class BankAdmin(admin.ModelAdmin):
         if not obj.image_url:
             return '-'
         return format_html(
-            '<img src="{}" style="width: 32px; height: 32px; object-fit: contain;" />',
+            '<img src="{}" style="width: 32px; height: 32px; object-fit: contain; border-radius: 18.75%;" />',
             obj.image_url,
         )
 
