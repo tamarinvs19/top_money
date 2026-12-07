@@ -81,6 +81,9 @@ urlpatterns = [
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('signup/', views.signup, name='signup'),
     path('profile/', views.profile, name='profile'),
+    path('family/', views.family_detail, name='family'),
+    path('family/create/', views.family_create, name='family_create'),
+    path('family/join/<uuid:token>/', views.family_join, name='family_join'),
     path('profile/export/', views.export_transactions, name='export_transactions'),
     path('profile/import/', views.import_transactions, name='import_transactions'),
     

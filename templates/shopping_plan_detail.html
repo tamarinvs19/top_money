@@ -7,10 +7,19 @@
       <i class="bi bi-arrow-left"></i> All shopping plans
     </a>
     <h2 class="mt-1 mb-1">{{ plan.name }}</h2>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+      {% if plan.is_family_shared %}
+      <span class="badge bg-info text-dark"><i class="bi bi-people"></i> Family shared</span>
+      {% endif %}
+      {% if not is_owner %}
+      <span class="small text-muted">Shared by {{ plan.user.username }}</span>
+      {% endif %}
+    </div>
     {% if plan.description %}
     <p class="text-muted mb-0">{{ plan.description|linebreaksbr }}</p>
     {% endif %}
   </div>
+  {% if is_owner %}
   <div class="d-flex gap-2">
     <a href="{% url 'shopping_plan_edit' plan.pk %}" class="btn btn-outline-secondary btn-sm" title="Edit plan">
       <i class="bi bi-pencil"></i> Edit
@@ -19,6 +28,7 @@
       <i class="bi bi-trash"></i> Delete
     </a>
   </div>
+  {% endif %}
 </div>
 
 <div class="card mb-3">

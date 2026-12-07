@@ -12,6 +12,18 @@
           <div class="alert alert-danger">{{ form.non_field_errors }}</div>
           {% endif %}
           {% for field in form %}
+          {% if field.name == 'is_family_shared' %}
+          <div class="mb-3 form-check">
+            {{ field }}
+            <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {% if field.help_text %}
+            <div class="form-text">{{ field.help_text }}</div>
+            {% endif %}
+            {% for error in field.errors %}
+            <div class="invalid-feedback d-block">{{ error }}</div>
+            {% endfor %}
+          </div>
+          {% else %}
           <div class="mb-3">
             <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
             {{ field }}
@@ -22,6 +34,7 @@
             <div class="invalid-feedback d-block">{{ error }}</div>
             {% endfor %}
           </div>
+          {% endif %}
           {% endfor %}
           <div class="d-flex gap-2">
             <button type="submit" class="btn btn-primary">Save</button>

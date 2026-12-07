@@ -3,13 +3,26 @@ from decimal import Decimal
 from django import forms
 from django.utils.formats import get_format
 
-from finance.models import ShoppingItem, ShoppingPlan
+from finance.models import Family, ShoppingItem, ShoppingPlan
+
+
+class FamilyForm(forms.ModelForm):
+    class Meta:
+        model = Family
+        fields = ['name']
+        widgets = {
+            'name': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'For example, Smith family',
+                'autofocus': True,
+            }),
+        }
 
 
 class ShoppingPlanForm(forms.ModelForm):
     class Meta:
         model = ShoppingPlan
-        fields = ['name', 'description']
+        fields = ['name', 'description', 'is_family_shared']
         widgets = {
             'name': forms.TextInput(attrs={
                 'class': 'form-control',
@@ -21,6 +34,7 @@ class ShoppingPlanForm(forms.ModelForm):
                 'rows': 3,
                 'placeholder': 'Optional notes about this shopping plan',
             }),
+            'is_family_shared': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
 
 

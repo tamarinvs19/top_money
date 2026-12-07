@@ -14,6 +14,14 @@
         <a href="{% url 'shopping_plan_detail' plan.pk %}" class="text-decoration-none">
           <h5 class="mb-1">{{ plan.name }}</h5>
         </a>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+          {% if plan.is_family_shared %}
+          <span class="badge bg-info text-dark"><i class="bi bi-people"></i> Family</span>
+          {% endif %}
+          {% if plan.user_id != user.id %}
+          <span class="small text-muted">Shared by {{ plan.user.username }}</span>
+          {% endif %}
+        </div>
         {% if plan.description %}
         <p class="text-muted mb-2">{{ plan.description|linebreaksbr }}</p>
         {% endif %}
@@ -34,6 +42,7 @@
         </div>
         {% endif %}
       </div>
+      {% if plan.user_id == user.id %}
       <div class="d-flex align-items-center gap-2">
         <a href="{% url 'shopping_plan_edit' plan.pk %}" class="text-decoration-none" title="Edit plan">
           <i class="bi bi-pencil"></i>
@@ -42,6 +51,7 @@
           <i class="bi bi-trash"></i>
         </a>
       </div>
+      {% endif %}
     </div>
   </div>
 </div>

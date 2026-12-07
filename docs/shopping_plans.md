@@ -13,6 +13,7 @@ a text name, an optional note, a quantity with a unit, and a deadline.
 | `user` | ForeignKey(User) | Owner of the plan |
 | `name` | CharField(200) | Plan name |
 | `description` | TextField | Optional notes |
+| `is_family_shared` | Boolean | Whether family members can access the plan |
 | `created_at` | DateTime | Creation timestamp |
 | `updated_at` | DateTime | Last update timestamp |
 
@@ -50,7 +51,19 @@ plan.
 | `/shopping/item/<uuid>/toggle/` | `shopping_item_toggle` | Mark a product as bought or not bought |
 
 All routes require authentication. Plans and products are scoped to the
-requesting user; accessing another user's object returns 404.
+requesting user, plus family-shared plans when applicable; accessing an object
+without access returns 404.
+
+## Family access
+
+- A plan owner can enable `Share with family` when creating or editing a plan.
+- Family members can then open the plan, add products, and edit, delete, or
+  toggle its products.
+- Family members cannot edit or delete the plan itself; these actions remain
+  owner-only.
+- Users outside the owner's family never get access, even when the flag is on.
+- The shopping plan list shows own plans plus shared plans from family members,
+  with a family badge and the owner's username.
 
 ## Product form
 

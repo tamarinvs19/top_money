@@ -573,6 +573,44 @@ class ShoppingUnit(models.TextChoices):
     MILLILITER = 'MILLILITER', 'ml'
 
 
+class Family(models.Model):
+    """A group of existing users who can share selected shopping plans."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_families')
+    invite_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        verbose_name_plural = 'families'
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def member_count(self):
+        return self.memberships.count()
+
+    @classmethod
+    def for_user(cls, user):
+        membership = getattr(user, 'family_membership', None)
+        return membership.family if membership else None
+
+
+class FamilyMembership(models.Model):
+    family = models.ForeignKey(Family, on_delete=models.CASCADE, related_name='memberships')
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='family_membership')
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['joined_at']
+
+    def __str__(self):
+        return f'{self.user.username} in {self.family.name}'
+
+
 class ShoppingPlan(models.Model):
     """A named list of products a user is going to buy."""
 
@@ -580,6 +618,11 @@ class ShoppingPlan(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='shopping_plans')
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
+    is_family_shared = models.BooleanField(
+        default=False,
+        verbose_name='Share with family',
+        help_text='Allow members of your family to view and edit this list.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -596,6 +639,17 @@ class ShoppingPlan(models.Model):
     @property
     def completed_count(self):
         return self.items.filter(is_done=True).count()
+
+    @classmethod
+    def accessible_to(cls, user):
+        query = models.Q(user=user)
+        family = Family.for_user(user)
+        if family is not None:
+            query |= models.Q(
+                is_family_shared=True,
+                user__family_membership__family=family,
+            )
+        return cls.objects.filter(query)
 
 
 class ShoppingItem(models.Model):
@@ -622,3 +676,7 @@ class ShoppingItem(models.Model):
     @property
     def is_overdue(self):
         return not self.is_done and self.deadline < timezone.now()
+
+    @classmethod
+    def accessible_to(cls, user):
+        return cls.objects.filter(plan__in=ShoppingPlan.accessible_to(user))

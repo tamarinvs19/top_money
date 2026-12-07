@@ -1,7 +1,14 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from finance.models import Bank, InvitationCode, ShoppingItem, ShoppingPlan
+from finance.models import (
+    Bank,
+    Family,
+    FamilyMembership,
+    InvitationCode,
+    ShoppingItem,
+    ShoppingPlan,
+)
 
 
 @admin.register(Bank)
@@ -54,8 +61,8 @@ class ShoppingItemInline(admin.TabularInline):
 
 @admin.register(ShoppingPlan)
 class ShoppingPlanAdmin(admin.ModelAdmin):
-    list_display = ['name', 'user', 'items_count', 'created_at']
-    list_filter = ['created_at']
+    list_display = ['name', 'user', 'is_family_shared', 'items_count', 'created_at']
+    list_filter = ['is_family_shared', 'created_at']
     search_fields = ['name', 'user__username']
     readonly_fields = ['created_at', 'updated_at']
     inlines = [ShoppingItemInline]
@@ -63,3 +70,22 @@ class ShoppingPlanAdmin(admin.ModelAdmin):
     @admin.display(description='Products')
     def items_count(self, obj):
         return obj.items.count()
+
+
+class FamilyMembershipInline(admin.TabularInline):
+    model = FamilyMembership
+    extra = 0
+    fields = ['user', 'joined_at']
+    readonly_fields = ['joined_at']
+
+
+@admin.register(Family)
+class FamilyAdmin(admin.ModelAdmin):
+    list_display = ['name', 'created_by', 'members_count', 'created_at']
+    search_fields = ['name', 'created_by__username', 'memberships__user__username']
+    readonly_fields = ['invite_token', 'created_at']
+    inlines = [FamilyMembershipInline]
+
+    @admin.display(description='Members')
+    def members_count(self, obj):
+        return obj.memberships.count()

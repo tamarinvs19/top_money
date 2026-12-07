@@ -8,7 +8,7 @@ from django.contrib.auth import login
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
-from django.db import models
+from django.db import models, transaction
 from django.http import JsonResponse, HttpResponse
 from django.conf import settings
 from django import forms
@@ -21,7 +21,8 @@ from finance.models import Asset, Transaction, AssetType, TransactionType, Waste
 from finance.models import CashAsset, DebitCardAsset, DepositAsset, CreditCardAsset, BrokerageAsset, SavingAccount, EWalletAsset, Bank, BANKS, BankAsset, Provider, PROVIDERS, CashbackCategory
 from finance.models import InvitationCode, BankCashbackCategory, BankCashbackMonth, BankCashbackSelection, CashbackCategory, BankCashbackMonthCategory, RecentAsset
 from finance.models import ShoppingPlan, ShoppingItem
-from finance.forms import ShoppingItemForm, ShoppingPlanForm
+from finance.models import Family, FamilyMembership
+from finance.forms import FamilyForm, ShoppingItemForm, ShoppingPlanForm
 from finance.exchange_rate import ExchangeRateService
 from finance.currency import CurrencyConverter
 
@@ -684,9 +685,80 @@ def statistics(request, year=None, month=None, stat_type='outcome'):
 
 @login_required
 def profile(request):
+    family = Family.for_user(request.user)
     return render(request, 'profile.html', {
         'user': request.user,
+        'family': family,
+        'family_form': FamilyForm() if family is None else None,
     })
+
+
+@login_required
+def family_detail(request):
+    family = Family.for_user(request.user)
+    if family is None:
+        return render(request, 'family.html', {
+            'family': None,
+            'form': FamilyForm(),
+        })
+
+    shared_plans = (
+        ShoppingPlan.objects
+        .filter(is_family_shared=True, user__family_membership__family=family)
+        .select_related('user')
+        .annotate(total_items=models.Count('items'))
+    )
+    return render(request, 'family.html', {
+        'family': family,
+        'memberships': family.memberships.select_related('user').order_by('joined_at'),
+        'invite_url': request.build_absolute_uri(
+            reverse('family_join', kwargs={'token': family.invite_token})
+        ),
+        'shared_plans': shared_plans,
+    })
+
+
+@login_required
+def family_create(request):
+    if Family.for_user(request.user) is not None:
+        return redirect('family')
+
+    if request.method != 'POST':
+        return redirect('family')
+
+    form = FamilyForm(request.POST)
+    if form.is_valid():
+        with transaction.atomic():
+            family = form.save(commit=False)
+            family.created_by = request.user
+            family.save()
+            FamilyMembership.objects.create(family=family, user=request.user)
+        return redirect('family')
+
+    return render(request, 'family.html', {
+        'family': None,
+        'form': form,
+    })
+
+
+@login_required
+def family_join(request, token):
+    family = get_object_or_404(Family, invite_token=token)
+    current_membership = getattr(request.user, 'family_membership', None)
+
+    if current_membership is not None:
+        if current_membership.family_id == family.pk:
+            return redirect('family')
+        return render(request, 'family_join.html', {
+            'family': family,
+            'current_family': current_membership.family,
+        })
+
+    if request.method == 'POST':
+        FamilyMembership.objects.get_or_create(family=family, user=request.user)
+        return redirect('family')
+
+    return render(request, 'family_join.html', {'family': family})
 
 
 @login_required
@@ -1666,8 +1738,8 @@ def cashback_category_edit(request, pk):
 @login_required
 def shopping_plans(request):
     plans = (
-        ShoppingPlan.objects
-        .filter(user=request.user)
+        ShoppingPlan.accessible_to(request.user)
+        .select_related('user')
         .annotate(
             total_items=models.Count('items'),
             done_items=models.Count('items', filter=models.Q(items__is_done=True)),
@@ -1693,7 +1765,10 @@ def shopping_plan_add(request):
 
 @login_required
 def shopping_plan_detail(request, pk):
-    plan = get_object_or_404(ShoppingPlan, pk=pk, user=request.user)
+    plan = get_object_or_404(
+        ShoppingPlan.accessible_to(request.user).select_related('user'),
+        pk=pk,
+    )
     items = plan.items.all()
     total_items = items.count()
     done_items = items.filter(is_done=True).count()
@@ -1702,6 +1777,7 @@ def shopping_plan_detail(request, pk):
         'items': items,
         'total_items': total_items,
         'done_items': done_items,
+        'is_owner': plan.user_id == request.user.id,
     })
 
 
@@ -1733,7 +1809,7 @@ def shopping_plan_delete(request, pk):
 
 @login_required
 def shopping_item_add(request, plan_pk):
-    plan = get_object_or_404(ShoppingPlan, pk=plan_pk, user=request.user)
+    plan = get_object_or_404(ShoppingPlan.accessible_to(request.user), pk=plan_pk)
     if request.method == 'POST':
         form = ShoppingItemForm(request.POST, request.FILES)
         if form.is_valid():
@@ -1748,7 +1824,7 @@ def shopping_item_add(request, plan_pk):
 
 @login_required
 def shopping_item_edit(request, pk):
-    item = get_object_or_404(ShoppingItem, pk=pk, plan__user=request.user)
+    item = get_object_or_404(ShoppingItem.accessible_to(request.user), pk=pk)
     if request.method == 'POST':
         form = ShoppingItemForm(request.POST, request.FILES, instance=item)
         if form.is_valid():
@@ -1765,7 +1841,7 @@ def shopping_item_edit(request, pk):
 
 @login_required
 def shopping_item_delete(request, pk):
-    item = get_object_or_404(ShoppingItem, pk=pk, plan__user=request.user)
+    item = get_object_or_404(ShoppingItem.accessible_to(request.user), pk=pk)
     plan = item.plan
     if request.method == 'POST':
         item.delete()
@@ -1780,7 +1856,7 @@ def shopping_item_delete(request, pk):
 @login_required
 @require_POST
 def shopping_item_toggle(request, pk):
-    item = get_object_or_404(ShoppingItem, pk=pk, plan__user=request.user)
+    item = get_object_or_404(ShoppingItem.accessible_to(request.user), pk=pk)
     item.is_done = not item.is_done
     item.save(update_fields=['is_done', 'updated_at'])
     return redirect('shopping_plan_detail', pk=item.plan_id)

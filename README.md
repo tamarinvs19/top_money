@@ -7,6 +7,7 @@ A Django-based web application for managing personal finances with support for m
 - **Multi-asset management**: Support for cash, debit/credit cards, deposits, e-wallets, brokerage accounts, and savings accounts
 - **Transaction tracking**: Record refills (income), waste (expenses), and transfers between assets
 - **Shopping plans**: Keep lists of products to buy with quantities, units, and deadlines
+- **Family groups**: Share selected shopping lists with existing users through invitation links
 - **Category-based organization**: Predefined categories for expenses and income
 - **Import/Export**: Load transactions from Excel (.xlsx) or CSV files, export to Excel
 - **User authentication**: Secure account management with Django's built-in auth system
@@ -207,8 +208,22 @@ quantity, unit (pieces, packs, kg, g, l, ml), deadline, and optional photo.
 Deadline quick buttons cover today and tomorrow at 08:00, 17:00, and 23:59.
 Products can be marked as bought, edited, or deleted.
 
+Enable **Share with family** on a plan to let members of your family view it,
+add products, and manage products. Only the plan owner can edit or delete the
+plan itself.
+
 See [docs/shopping_plans.md](docs/shopping_plans.md) for the model and route
 reference.
+
+## Family Groups
+
+Create a family group from the **Profile** page or open the **Family page** via
+the link there. The family page lists members and provides an invitation link.
+
+The invitation link is for existing users only: opening it requires login. A
+user can belong to one family at a time and joins by confirming the invitation.
+
+See [docs/family.md](docs/family.md) for models and access rules.
 
 ## Import/Export
 

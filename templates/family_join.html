@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Join {{ family.name }} - Finance Manager{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6">
+    <div class="card">
+      <div class="card-body">
+        <h4 class="mb-3">Join {{ family.name }}</h4>
+        {% if current_family %}
+        <div class="alert alert-warning">
+          You are already a member of <strong>{{ current_family.name }}</strong>
+          and cannot join another family.
+        </div>
+        <a href="{% url 'family' %}" class="btn btn-primary">Open my family</a>
+        {% else %}
+        <p class="text-muted">
+          You are signed in as <strong>{{ user.username }}</strong>. Join
+          <strong>{{ family.name }}</strong> to access shopping lists shared with
+          the family.
+        </p>
+        <form method="post">
+          {% csrf_token %}
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">Join family</button>
+            <a href="{% url 'profile' %}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

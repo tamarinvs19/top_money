@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% block title %}Family - Finance Manager{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h2 class="mb-0">Family</h2>
+  <a href="{% url 'profile' %}" class="btn btn-outline-secondary btn-sm">Back to profile</a>
+</div>
+
+{% if not family %}
+<div class="row justify-content-center">
+  <div class="col-md-6">
+    <div class="card">
+      <div class="card-body">
+        <h5 class="mb-3">Create a family group</h5>
+        <p class="text-muted">
+          Create a family group to share selected shopping lists with people who
+          already have an account. Family members join through an invitation link.
+        </p>
+        <form method="post" action="{% url 'family_create' %}">
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+          <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+          {% endif %}
+          <div class="mb-3">
+            <label class="form-label" for="{{ form.name.id_for_label }}">Family name</label>
+            {{ form.name }}
+            {% for error in form.name.errors %}
+            <div class="invalid-feedback d-block">{{ error }}</div>
+            {% endfor %}
+          </div>
+          <button type="submit" class="btn btn-primary">Create family</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="d-flex justify-content-between align-items-start gap-2">
+      <div>
+        <h4 class="mb-1">{{ family.name }}</h4>
+        <p class="text-muted mb-0">
+          {{ family.member_count }} member{{ family.member_count|pluralize }}
+          · created by {{ family.created_by.username }}
+        </p>
+      </div>
+      <i class="bi bi-people text-muted" style="font-size: 2rem;"></i>
+    </div>
+  </div>
+  <div class="list-group list-group-flush">
+    {% for membership in memberships %}
+    <div class="list-group-item d-flex justify-content-between align-items-center">
+      <div>
+        <strong>{{ membership.user.username }}</strong>
+        {% if membership.user_id == family.created_by_id %}
+        <span class="badge bg-primary ms-1">Owner</span>
+        {% endif %}
+        {% if membership.user_id == user.id %}
+        <span class="badge bg-secondary ms-1">You</span>
+        {% endif %}
+      </div>
+      <small class="text-muted">Joined {{ membership.joined_at|date:"M d, Y" }}</small>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <h5 class="mb-2">Invite an existing user</h5>
+    <p class="text-muted mb-3">
+      Only users who already have an account can join through this link.
+      Anyone with the link can join this family, so share it carefully.
+    </p>
+    <div class="input-group">
+      <input type="text" class="form-control" id="familyInviteLink" value="{{ invite_url }}" readonly>
+      <button type="button" class="btn btn-outline-secondary" id="copyInviteLink">Copy</button>
+    </div>
+  </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+  <h5 class="mb-0">Shared shopping lists</h5>
+  <a href="{% url 'shopping_plans' %}" class="btn btn-outline-primary btn-sm">All shopping plans</a>
+</div>
+<div class="card">
+  <div class="list-group list-group-flush">
+    {% for plan in shared_plans %}
+    <div class="list-group-item d-flex justify-content-between align-items-center">
+      <div>
+        <a href="{% url 'shopping_plan_detail' plan.pk %}" class="text-decoration-none">
+          <strong>{{ plan.name }}</strong>
+        </a>
+        <span class="text-muted small d-block">Shared by {{ plan.user.username }}</span>
+      </div>
+      <span class="badge bg-secondary">{{ plan.total_items }} product{{ plan.total_items|pluralize }}</span>
+    </div>
+    {% empty %}
+    <div class="list-group-item text-center text-muted py-4">
+      No shared shopping lists yet. Enable <strong>Share with family</strong> in a shopping plan.
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+document.getElementById('copyInviteLink').addEventListener('click', function () {
+  const input = document.getElementById('familyInviteLink');
+  input.select();
+  navigator.clipboard.writeText(input.value).then(() => {
+    const button = this;
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+  });
+});
+</script>
+{% endif %}
+{% endblock %}
