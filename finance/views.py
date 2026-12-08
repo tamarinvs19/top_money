@@ -1,7 +1,9 @@
 from django.utils import timezone
 from django.utils.timezone import make_aware
+import calendar
 from datetime import datetime, timedelta
 from decimal import Decimal
+from math import ceil, log
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.contrib.auth import login
@@ -102,6 +104,188 @@ def transaction_amount_in_rub(transaction):
             return CurrencyConverter.to_base(transaction.amount, transaction.currency, rate)
 
     return CurrencyConverter.to_base(transaction.amount, transaction.currency)
+
+
+def shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
+    index = year * 12 + (month - 1) + delta
+    return index // 12, index % 12 + 1
+
+
+def month_date_range(year: int, month: int) -> tuple[datetime, datetime]:
+    last_day = calendar.monthrange(year, month)[1]
+    return (
+        make_aware(datetime(year, month, 1)),
+        make_aware(datetime(year, month, last_day, 23, 59, 59, 999999)),
+    )
+
+
+def build_monthly_statistics(user, end_year: int, end_month: int, months: int) -> dict:
+    """Build income/outcome/balance buckets for a sequence of months."""
+    months = max(int(months), 1)
+    start_year, start_month = shift_month(end_year, end_month, -(months - 1))
+    start_date, _ = month_date_range(start_year, start_month)
+    _, end_date = month_date_range(end_year, end_month)
+
+    transactions = (
+        Transaction.objects.filter(
+            user=user,
+            date__gte=start_date,
+            date__lte=end_date,
+            type__in=[TransactionType.REFILL, TransactionType.WASTE],
+        )
+        .exclude(exclude_from_stats=True)
+        .select_related('from_asset', 'to_asset')
+    )
+
+    buckets = []
+    buckets_by_index = {}
+    for offset in range(months):
+        year, month = shift_month(start_year, start_month, offset)
+        bucket = {
+            'year': year,
+            'month': month,
+            'label': f'{month:02d}/{year}',
+            'short_label': f'{calendar.month_abbr[month]} {year}',
+            'income': Decimal('0'),
+            'outcome': Decimal('0'),
+            'balance': Decimal('0'),
+            'savings_rate': Decimal('0'),
+        }
+        buckets.append(bucket)
+        buckets_by_index[year * 12 + (month - 1)] = bucket
+
+    for transaction in transactions:
+        local_date = timezone.localtime(transaction.date)
+        bucket = buckets_by_index.get(local_date.year * 12 + (local_date.month - 1))
+        if bucket is None:
+            continue
+        amount = transaction_amount_in_rub(transaction)
+        if transaction.type == TransactionType.REFILL:
+            bucket['income'] += amount
+        elif transaction.type == TransactionType.WASTE:
+            bucket['outcome'] += amount
+
+    total_income = Decimal('0')
+    total_outcome = Decimal('0')
+    for bucket in buckets:
+        bucket['balance'] = bucket['income'] - bucket['outcome']
+        if bucket['income'] > 0:
+            bucket['savings_rate'] = bucket['balance'] / bucket['income'] * 100
+        total_income += bucket['income']
+        total_outcome += bucket['outcome']
+
+    total_balance = total_income - total_outcome
+    return {
+        'months': buckets,
+        'start_year': start_year,
+        'start_month': start_month,
+        'end_year': end_year,
+        'end_month': end_month,
+        'total_income': total_income,
+        'total_outcome': total_outcome,
+        'total_balance': total_balance,
+        'average_income': total_income / months,
+        'average_outcome': total_outcome / months,
+        'average_balance': total_balance / months,
+        'average_savings_rate': (
+            total_balance / total_income * 100 if total_income > 0 else Decimal('0')
+        ),
+    }
+
+
+def calculate_fire(
+    current_investments: Decimal,
+    monthly_contribution: Decimal,
+    annual_return: Decimal,
+    annual_expenses: Decimal,
+    withdrawal_rate: Decimal,
+) -> dict:
+    """Calculate a FIRE target and an estimated time to reach it."""
+    if annual_expenses <= 0 or withdrawal_rate <= 0:
+        return {
+            'fire_number': Decimal('0'),
+            'fire_progress': Decimal('0'),
+            'months_to_fire': None,
+            'fire_years': None,
+            'fire_remaining_months': None,
+            'fire_date': None,
+        }
+
+    fire_number = annual_expenses / (withdrawal_rate / Decimal('100'))
+    fire_progress = (
+        current_investments / fire_number * 100 if fire_number > 0 else Decimal('0')
+    )
+
+    if current_investments >= fire_number:
+        months_to_fire = 0
+    else:
+        monthly_contribution = max(monthly_contribution, Decimal('0'))
+        monthly_rate = (1 + float(annual_return) / 100) ** (1 / 12) - 1
+        if monthly_rate <= 0:
+            if monthly_contribution <= 0:
+                months_to_fire = None
+            else:
+                months_to_fire = ceil(
+                    float((fire_number - current_investments) / monthly_contribution)
+                )
+        else:
+            numerator = float(fire_number) * monthly_rate + float(monthly_contribution)
+            denominator = (
+                float(current_investments) * monthly_rate + float(monthly_contribution)
+            )
+            if numerator <= 0 or denominator <= 0:
+                months_to_fire = None
+            else:
+                months_to_fire = max(
+                    ceil(log(numerator / denominator) / log(1 + monthly_rate)),
+                    0,
+                )
+
+    fire_date = None
+    fire_years = None
+    fire_remaining_months = None
+    if months_to_fire is not None:
+        today = timezone.localdate()
+        year, month = shift_month(today.year, today.month, months_to_fire)
+        day = min(today.day, calendar.monthrange(year, month)[1])
+        fire_date = datetime(year, month, day).date()
+        fire_years = months_to_fire // 12
+        fire_remaining_months = months_to_fire % 12
+
+    return {
+        'fire_number': fire_number,
+        'fire_progress': fire_progress,
+        'months_to_fire': months_to_fire,
+        'fire_years': fire_years,
+        'fire_remaining_months': fire_remaining_months,
+        'fire_date': fire_date,
+    }
+
+
+def investment_overview(user) -> dict:
+    """Return current investment assets and their share of total assets."""
+    investment_types = {
+        AssetType.BROKERAGE.value,
+        AssetType.DEPOSIT.value,
+        AssetType.SAVING_ACCOUNT.value,
+    }
+    total_assets = Decimal('0')
+    investment_assets = Decimal('0')
+
+    for asset in Asset.objects.select_subclasses().filter(user=user, is_active=True):
+        balance = CurrencyConverter.to_base(asset.balance, asset.currency)
+        total_assets += balance
+        if asset.type in investment_types:
+            investment_assets += balance
+
+    investment_ratio = (
+        investment_assets / total_assets * 100 if total_assets > 0 else Decimal('0')
+    )
+    return {
+        'total_assets': total_assets,
+        'investment_assets': investment_assets,
+        'investment_ratio': investment_ratio,
+    }
 
 
 class SignupForm(UserCreationForm):
@@ -642,10 +826,33 @@ def asset_delete(request, pk):
 @login_required
 def statistics(request, year=None, month=None, stat_type='outcome'):
     today = timezone.now()
-    
+
+    query_stat_type = request.GET.get('stat_type')
+    if query_stat_type in ['income', 'outcome']:
+        stat_type = query_stat_type
     if stat_type not in ['income', 'outcome']:
         stat_type = 'outcome'
-    
+
+    if year is None:
+        jump_period = request.GET.get('period', 'month')
+        jump_month = request.GET.get('month', '').strip()
+        jump_year = request.GET.get('year', '').strip()
+
+        if jump_month:
+            try:
+                parsed = datetime.strptime(jump_month, '%Y-%m')
+            except ValueError:
+                parsed = None
+            if parsed is not None:
+                year = parsed.year
+                month = parsed.month if jump_period == 'month' else None
+        elif jump_year:
+            try:
+                year = int(jump_year)
+                month = None
+            except ValueError:
+                pass
+
     if year is None:
         year = today.year
         month = today.month
@@ -756,6 +963,30 @@ def statistics(request, year=None, month=None, stat_type='outcome'):
             'percent': percent,
             'color': colors[i % len(colors)],
         })
+
+    total_balance = total_income - total_outcome
+    savings_rate = (
+        total_balance / total_income * 100 if total_income > 0 else Decimal('0')
+    )
+    period_months = 1 if period == 'month' else 12
+    average_income = total_income / period_months
+    average_outcome = total_outcome / period_months
+    investment = investment_overview(request.user)
+    latest = timezone.localdate()
+    last_year_stats = build_monthly_statistics(
+        request.user, latest.year, latest.month, 12
+    )
+    monthly_contribution = max(
+        last_year_stats['average_income'] - last_year_stats['average_outcome'],
+        Decimal('0'),
+    )
+    fire = calculate_fire(
+        investment['investment_assets'],
+        monthly_contribution,
+        Decimal('7'),
+        last_year_stats['average_outcome'] * 12,
+        Decimal('4'),
+    )
     
     return render(request, 'statistics.html', {
         'year': int(year),
@@ -770,6 +1001,109 @@ def statistics(request, year=None, month=None, stat_type='outcome'):
         'outcome_data': outcome_data,
         'total_income': total_income,
         'total_outcome': total_outcome,
+        'total_balance': total_balance,
+        'savings_rate': savings_rate,
+        'average_income': average_income,
+        'average_outcome': average_outcome,
+        'investment_assets': investment['investment_assets'],
+        'investment_ratio': investment['investment_ratio'],
+        'fire_number': fire['fire_number'],
+        'fire_progress': fire['fire_progress'],
+        'fire_years': fire['fire_years'],
+        'fire_remaining_months': fire['fire_remaining_months'],
+    })
+
+
+@login_required
+def statistics_dynamics(request):
+    today = timezone.localdate()
+    try:
+        months = int(request.GET.get('months', 12))
+    except (TypeError, ValueError):
+        months = 12
+    months = min(max(months, 2), 36)
+
+    end_year = today.year
+    end_month = today.month
+    end_value = request.GET.get('end', '').strip()
+    if end_value:
+        try:
+            parsed = datetime.strptime(end_value, '%Y-%m')
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            end_year = parsed.year
+            end_month = parsed.month
+
+    monthly_stats = build_monthly_statistics(
+        request.user, end_year, end_month, months
+    )
+    months_data = monthly_stats['months']
+    chart_data = {
+        'labels': [item['short_label'] for item in months_data],
+        'income': [float(item['income']) for item in months_data],
+        'outcome': [float(item['outcome']) for item in months_data],
+        'balance': [float(item['balance']) for item in months_data],
+        'average_income': float(monthly_stats['average_income']),
+        'average_outcome': float(monthly_stats['average_outcome']),
+        'average_balance': float(monthly_stats['average_balance']),
+    }
+
+    prev_year, prev_month = shift_month(end_year, end_month, -months)
+    next_year, next_month = shift_month(end_year, end_month, months)
+    return render(request, 'statistics_dynamics.html', {
+        'months': months,
+        'period_options': [6, 12, 24, 36],
+        'end_year': end_year,
+        'end_month': end_month,
+        'end_value': f'{end_year}-{end_month:02d}',
+        'prev_end_value': f'{prev_year}-{prev_month:02d}',
+        'next_end_value': f'{next_year}-{next_month:02d}',
+        'months_data': months_data,
+        'chart_data': chart_data,
+        'total_income': monthly_stats['total_income'],
+        'total_outcome': monthly_stats['total_outcome'],
+        'total_balance': monthly_stats['total_balance'],
+        'average_income': monthly_stats['average_income'],
+        'average_outcome': monthly_stats['average_outcome'],
+        'average_balance': monthly_stats['average_balance'],
+        'average_savings_rate': monthly_stats['average_savings_rate'],
+    })
+
+
+@login_required
+def statistics_investments(request):
+    investment = investment_overview(request.user)
+    today = timezone.localdate()
+    last_year_stats = build_monthly_statistics(
+        request.user, today.year, today.month, 12
+    )
+    average_monthly_income = last_year_stats['average_income']
+    average_monthly_outcome = last_year_stats['average_outcome']
+    default_monthly_contribution = max(
+        average_monthly_income - average_monthly_outcome,
+        Decimal('0'),
+    )
+    default_annual_expenses = average_monthly_outcome * 12
+    default_annual_return = Decimal('7')
+    default_withdrawal_rate = Decimal('4')
+    fire = calculate_fire(
+        investment['investment_assets'],
+        default_monthly_contribution,
+        default_annual_return,
+        default_annual_expenses,
+        default_withdrawal_rate,
+    )
+
+    return render(request, 'statistics_investments.html', {
+        **investment,
+        **fire,
+        'average_monthly_income': average_monthly_income,
+        'average_monthly_outcome': average_monthly_outcome,
+        'default_monthly_contribution': default_monthly_contribution,
+        'default_annual_expenses': default_annual_expenses,
+        'default_annual_return': default_annual_return,
+        'default_withdrawal_rate': default_withdrawal_rate,
     })
 
 

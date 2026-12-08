@@ -1,163 +1,458 @@
 {% extends 'base.html' %}
 {% block title %}Statistics - Finance Manager{% endblock %}
-{% block content %}
+
+{% block extra_css %}
 <style>
-  @media (max-width: 576px) {
-    .nav-tabs .nav-link { font-size: 0.875rem; }
+  .statistics-page {
+    --stats-income: #198754;
+    --stats-expense: #dc3545;
+    --stats-balance: #0d6efd;
+    --stats-rate: #6f42c1;
+  }
+
+  .statistics-page .card {
+    border: 0;
+    border-radius: 0.9rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+
+  .statistics-page .summary-card {
+    overflow: hidden;
+  }
+
+  .period-nav {
+    width: 38px;
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .stat-tile {
+    height: 100%;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    background: #f8f9fa;
+  }
+
+  .stat-label {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.15rem;
+    color: #6c757d;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .stat-value {
+    display: block;
+    font-size: 1rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .stat-tile--income {
+    background: #f0fbf5;
+    border-color: #d1e7dd;
+  }
+
+  .stat-tile--income .stat-value {
+    color: var(--stats-income);
+  }
+
+  .stat-tile--expense {
+    background: #fff5f5;
+    border-color: #f8d7da;
+  }
+
+  .stat-tile--expense .stat-value {
+    color: var(--stats-expense);
+  }
+
+  .stat-tile--balance {
+    background: #f3f7ff;
+    border-color: #dbe7ff;
+  }
+
+  .stat-tile--balance .stat-value {
+    color: var(--stats-balance);
+  }
+
+  .stat-tile--balance.is-negative .stat-value {
+    color: var(--stats-expense);
+  }
+
+  .stat-tile--rate {
+    background: #f8f4ff;
+    border-color: #e7dcff;
+  }
+
+  .stat-tile--rate .stat-value {
+    color: var(--stats-rate);
+  }
+
+  .jump-form {
+    border-top: 1px solid #edf0f2;
+  }
+
+  .jump-form .form-label {
+    color: #6c757d;
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  .statistics-page .nav-tabs {
+    border-bottom-color: #e9ecef;
+  }
+
+  .statistics-page .nav-tabs .nav-link {
+    color: #6c757d;
+    font-size: 0.88rem;
+    white-space: nowrap;
+  }
+
+  .statistics-page .nav-tabs .nav-link.active {
+    color: #212529;
+    font-weight: 600;
+  }
+
+  .statistics-page .canvas-chart {
+    height: 280px;
+  }
+
+  .category-table {
+    font-size: 0.88rem;
+  }
+
+  .category-table td,
+  .category-table th {
+    padding: 0.5rem 0.35rem;
+  }
+
+  .category-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 0.45rem;
+    border-radius: 2px;
+  }
+
+  .insight-card {
+    height: 100%;
+  }
+
+  .insight-card .card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .insight-icon {
+    width: 38px;
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.7rem;
+    font-size: 1.05rem;
+  }
+
+  @media (max-width: 575.98px) {
+    .statistics-page .canvas-chart {
+      height: 220px;
+    }
+
+    .statistics-page .nav-tabs .nav-link {
+      padding: 0.45rem 0.55rem;
+      font-size: 0.8rem;
+    }
+
+    .stat-value {
+      font-size: 0.92rem;
+    }
+
+    .category-table {
+      font-size: 0.82rem;
+    }
   }
 </style>
-<div class="d-flex justify-content-between align-items-center mb-2">
-  <h2>Statistics</h2>
-  <div class="btn-group btn-group-sm" role="group">
+{% endblock %}
+
+{% block content %}
+<div class="statistics-page">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+    <div>
+      <h2 class="mb-1">Statistics</h2>
+      <p class="mb-0 text-muted small">Income, outcome, savings rate and long-term trends</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a href="{% url 'statistics_dynamics' %}" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-graph-up me-1"></i> Dynamics
+      </a>
+      <a href="{% url 'statistics_investments' %}" class="btn btn-outline-success btn-sm">
+        <i class="bi bi-piggy-bank me-1"></i> Investments &amp; FIRE
+      </a>
+    </div>
+  </div>
+
+  <section class="card summary-card mb-3">
+    <div class="card-body p-3 p-lg-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div class="d-flex align-items-center gap-2">
+          <a href="{% if period == 'month' %}{% url 'statistics_month' prev_year prev_month %}{% else %}{% url 'statistics_year' prev_year %}{% endif %}"
+             class="btn btn-sm btn-outline-secondary period-nav" aria-label="Previous period">
+            <i class="bi bi-chevron-left"></i>
+          </a>
+          <div>
+            <h4 class="mb-0">{% if period == 'month' %}{{ month }}/{{ year }}{% else %}{{ year }}{% endif %}</h4>
+            <div class="text-muted small">
+              {% if period == 'month' %}Monthly summary{% else %}Yearly summary{% endif %}
+            </div>
+          </div>
+          <a href="{% if period == 'month' %}{% url 'statistics_month' next_year next_month %}{% else %}{% url 'statistics_year' next_year %}{% endif %}"
+             class="btn btn-sm btn-outline-secondary period-nav" aria-label="Next period">
+            <i class="bi bi-chevron-right"></i>
+          </a>
+        </div>
+
+        <div class="btn-group btn-group-sm" role="group" aria-label="Statistics period">
+          {% if period == 'month' %}
+            <a href="#" class="btn btn-outline-secondary active">Month</a>
+            <a href="{% url 'statistics_year' year %}" class="btn btn-outline-secondary">Year</a>
+          {% else %}
+            <a href="{% url 'statistics_month' year month %}" class="btn btn-outline-secondary">Month</a>
+            <a href="#" class="btn btn-outline-secondary active">Year</a>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="row g-2">
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--income">
+            <span class="stat-label"><i class="bi bi-arrow-down-left"></i> Income</span>
+            <span class="stat-value">+{{ total_income|floatformat:2 }} ₽</span>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--expense">
+            <span class="stat-label"><i class="bi bi-arrow-up-right"></i> Outcome</span>
+            <span class="stat-value">-{{ total_outcome|floatformat:2 }} ₽</span>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--balance{% if total_balance < 0 %} is-negative{% endif %}">
+            <span class="stat-label"><i class="bi bi-wallet2"></i> Balance</span>
+            <span class="stat-value">
+              {% if total_balance > 0 %}+{% endif %}{{ total_balance|floatformat:2 }} ₽
+            </span>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--rate">
+            <span class="stat-label"><i class="bi bi-percent"></i> Savings rate</span>
+            <span class="stat-value">{{ savings_rate|floatformat:1 }}%</span>
+          </div>
+        </div>
+      </div>
+
+      <form method="get" action="{% url 'statistics' %}" class="jump-form mt-3 pt-3">
+        <input type="hidden" name="stat_type" value="{{ stat_type }}">
+        <div class="row g-2 align-items-end">
+          <div class="col-6 col-md-3">
+            <label class="form-label mb-1" for="jumpPeriod">Jump to</label>
+            <select name="period" id="jumpPeriod" class="form-select form-select-sm">
+              <option value="month" {% if period == 'month' %}selected{% endif %}>Month</option>
+              <option value="year" {% if period == 'year' %}selected{% endif %}>Year</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-5">
+            <label class="form-label mb-1" for="jumpMonth">Date</label>
+            <input type="month" name="month" id="jumpMonth" class="form-control form-control-sm"
+                   value="{{ year }}-{{ month|stringformat:'02d' }}">
+          </div>
+          <div class="col-12 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">
+              <i class="bi bi-arrow-right-circle me-1"></i> Go
+            </button>
+            <a href="{% url 'statistics' %}" class="btn btn-sm btn-outline-secondary">This month</a>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <ul class="nav nav-tabs mb-2">
     {% if period == 'month' %}
-      <a href="#" class="btn btn-outline-secondary active">Month</a>
-      <a href="{% url 'statistics_year' year %}" class="btn btn-outline-secondary">Year</a>
+    <li class="nav-item">
+      <a class="nav-link {% if stat_type == 'income' %}active{% endif %}" href="{% url 'statistics_month_type' year month 'income' %}">
+        Income <span class="text-success">+{{ total_income|floatformat:2 }} ₽</span>
+      </a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link {% if stat_type == 'outcome' %}active{% endif %}" href="{% url 'statistics_month_type' year month 'outcome' %}">
+        Outcome <span class="text-danger">-{{ total_outcome|floatformat:2 }} ₽</span>
+      </a>
+    </li>
     {% else %}
-      <a href="{% url 'statistics_month' year month %}" class="btn btn-outline-secondary">Month</a>
-      <a href="#" class="btn btn-outline-secondary active">Year</a>
+    <li class="nav-item">
+      <a class="nav-link {% if stat_type == 'income' %}active{% endif %}" href="{% url 'statistics_year_type' year 'income' %}">
+        Income <span class="text-success">+{{ total_income|floatformat:2 }} ₽</span>
+      </a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link {% if stat_type == 'outcome' %}active{% endif %}" href="{% url 'statistics_year_type' year 'outcome' %}">
+        Outcome <span class="text-danger">-{{ total_outcome|floatformat:2 }} ₽</span>
+      </a>
+    </li>
     {% endif %}
-  </div>
-</div>
+  </ul>
 
-<div class="card mb-2">
-  <div class="card-body">
-    <div class="d-flex justify-content-between align-items-center">
-      {% if period == 'month' %}
-        <a href="{% url 'statistics_month' prev_year prev_month %}" class="btn btn-sm btn-outline-secondary">&larr; Prev</a>
-        <h4 class="mb-0">{{ month }}/{{ year }}</h4>
-        <a href="{% url 'statistics_month' next_year next_month %}" class="btn btn-sm btn-outline-secondary">Next &rarr;</a>
-      {% else %}
-        <a href="{% url 'statistics_year' prev_year %}" class="btn btn-outline-secondary">&larr; Prev</a>
-        <h4 class="mb-0">{{ year }}</h4>
-        <a href="{% url 'statistics_year' next_year %}" class="btn btn-outline-secondary">Next &rarr;</a>
-      {% endif %}
+  <div class="row g-3">
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-body">
+          <h5 class="card-title mb-2">
+            {% if stat_type == 'income' %}Income by Category{% else %}Outcome by Category{% endif %}
+          </h5>
+          {% if stat_type == 'income' and income_data %}
+            <div class="canvas-chart"><canvas id="incomeChart"></canvas></div>
+          {% elif stat_type == 'outcome' and outcome_data %}
+            <div class="canvas-chart"><canvas id="outcomeChart"></canvas></div>
+          {% else %}
+            <p class="text-muted text-center py-5 mb-0">
+              {% if stat_type == 'income' %}No income data{% else %}No outcome data{% endif %}
+            </p>
+          {% endif %}
+        </div>
+      </div>
     </div>
-  </div>
-</div>
 
-<ul class="nav nav-tabs mb-2">
-  {% if period == 'month' %}
-  <li class="nav-item">
-    <a class="nav-link {% if stat_type == 'income' %}active{% endif %}" href="{% url 'statistics_month_type' year month 'income' %}">
-      Income <span class="text-success">+{{ total_income|floatformat:2 }} ₽</span>
-    </a>
-  </li>
-  <li class="nav-item">
-    <a class="nav-link {% if stat_type == 'outcome' %}active{% endif %}" href="{% url 'statistics_month_type' year month 'outcome' %}">
-      Outcome <span class="text-danger">-{{ total_outcome|floatformat:2 }} ₽</span>
-    </a>
-  </li>
-  {% else %}
-  <li class="nav-item">
-    <a class="nav-link {% if stat_type == 'income' %}active{% endif %}" href="{% url 'statistics_year_type' year 'income' %}">
-      Income <span class="text-success">+{{ total_income|floatformat:2 }} ₽</span>
-    </a>
-  </li>
-  <li class="nav-item">
-    <a class="nav-link {% if stat_type == 'outcome' %}active{% endif %}" href="{% url 'statistics_year_type' year 'outcome' %}">
-      Outcome <span class="text-danger">-{{ total_outcome|floatformat:2 }} ₽</span>
-    </a>
-  </li>
-  {% endif %}
-</ul>
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-body">
+          <h5 class="card-title mb-2">
+            {% if stat_type == 'income' %}Income Details{% else %}Outcome Details{% endif %}
+          </h5>
+          {% if stat_type == 'income' and income_data %}
+            <div class="table-responsive">
+              <table class="table table-sm category-table mb-0">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th class="text-end">Amount</th>
+                    <th class="text-end">%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for item in income_data %}
+                  <tr>
+                    <td>
+                      <span class="category-dot" style="background-color:{{ item.color }};"></span>
+                      <a href="{{ item.url }}" class="text-decoration-none">{{ item.category }}</a>
+                    </td>
+                    <td class="text-end text-nowrap">{{ item.amount|floatformat:2 }} ₽</td>
+                    <td class="text-end text-muted">{{ item.percent|floatformat:1 }}%</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% elif stat_type == 'outcome' and outcome_data %}
+            <div class="table-responsive">
+              <table class="table table-sm category-table mb-0">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th class="text-end">Amount</th>
+                    <th class="text-end">%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for item in outcome_data %}
+                  <tr>
+                    <td>
+                      <span class="category-dot" style="background-color:{{ item.color }};"></span>
+                      <a href="{{ item.url }}" class="text-decoration-none">{{ item.category }}</a>
+                    </td>
+                    <td class="text-end text-nowrap">{{ item.amount|floatformat:2 }} ₽</td>
+                    <td class="text-end text-muted">{{ item.percent|floatformat:1 }}%</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p class="text-muted text-center py-5 mb-0">
+              {% if stat_type == 'income' %}No income data{% else %}No outcome data{% endif %}
+            </p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
 
-{% if stat_type == 'income' %}
-<div class="row">
-  <div class="col-lg-6 mb-2">
-    <div class="card h-100">
-      <div class="card-body">
-        <h5 class="card-title">Income by Category</h5>
-        {% if income_data %}
-        <div class="canvas-chart">
-          <canvas id="incomeChart"></canvas>
+  <div class="row g-3 mt-1">
+    <div class="col-md-6">
+      <div class="card insight-card">
+        <div class="card-body">
+          <div class="d-flex align-items-center gap-2">
+            <span class="insight-icon bg-primary-subtle text-primary"><i class="bi bi-graph-up"></i></span>
+            <div>
+              <h5 class="mb-0">Dynamics</h5>
+              <div class="text-muted small">Income, outcome and balance month by month</div>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 mt-1">
+            <span class="badge text-bg-light">Average income {{ average_income|default:0|floatformat:2 }} ₽</span>
+            <span class="badge text-bg-light">Average outcome {{ average_outcome|default:0|floatformat:2 }} ₽</span>
+          </div>
+          <div>
+            <a href="{% url 'statistics_dynamics' %}" class="btn btn-sm btn-outline-primary">
+              Open dynamics <i class="bi bi-arrow-right ms-1"></i>
+            </a>
+          </div>
         </div>
-        {% else %}
-        <p class="text-muted text-center py-5">No income data</p>
-        {% endif %}
       </div>
     </div>
-  </div>
-  <div class="col-lg-6 mb-2">
-    <div class="card h-100">
-      <div class="card-body">
-        <h5 class="card-title">Income Details</h5>
-        {% if income_data %}
-        <div class="table-responsive">
-          <table class="table table-sm">
-            <thead>
-              <tr>
-                <th>Category</th>
-                <th class="text-end">Amount</th>
-                <th class="text-end">%</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for item in income_data %}
-              <tr>
-                <td><span style="display:inline-block;width:12px;height:12px;background-color:{{ item.color }};margin-right:8px;border-radius:2px;"></span><a href="{{ item.url }}" class="text-decoration-none">{{ item.category }}</a></td>
-                <td class="text-end">{{ item.amount|floatformat:2 }} ₽</td>
-                <td class="text-end">{{ item.percent|floatformat:1 }}%</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+
+    <div class="col-md-6">
+      <div class="card insight-card">
+        <div class="card-body">
+          <div class="d-flex align-items-center gap-2">
+            <span class="insight-icon bg-success-subtle text-success"><i class="bi bi-piggy-bank"></i></span>
+            <div>
+              <h5 class="mb-0">Investments &amp; FIRE</h5>
+              <div class="text-muted small">Current investment ratio and financial independence estimate</div>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 mt-1">
+            <span class="badge text-bg-light">Investments {{ investment_ratio|floatformat:1 }}% of assets</span>
+            <span class="badge text-bg-light">FIRE progress {{ fire_progress|floatformat:1 }}%</span>
+            {% if fire_years is not None %}
+              <span class="badge text-bg-light">
+                {{ fire_years }}y {{ fire_remaining_months }}m to FIRE
+              </span>
+            {% endif %}
+          </div>
+          <div>
+            <a href="{% url 'statistics_investments' %}" class="btn btn-sm btn-outline-success">
+              Open calculator <i class="bi bi-arrow-right ms-1"></i>
+            </a>
+          </div>
         </div>
-        {% else %}
-        <p class="text-muted text-center py-5">No income data</p>
-        {% endif %}
-      </div>
-    </div>
-  </div>
-</div>
-{% else %}
-<div class="row">
-  <div class="col-lg-6 mb-2">
-    <div class="card h-100">
-      <div class="card-body">
-        <h5 class="card-title">Outcome by Category</h5>
-        {% if outcome_data %}
-        <div class="canvas-chart" >
-          <canvas id="outcomeChart"></canvas>
-        </div>
-        {% else %}
-        <p class="text-muted text-center py-5">No outcome data</p>
-        {% endif %}
-      </div>
-    </div>
-  </div>
-  <div class="col-lg-6 mb-2">
-    <div class="card h-100">
-      <div class="card-body">
-        <h5 class="card-title">Outcome Details</h5>
-        {% if outcome_data %}
-        <div class="table-responsive">
-          <table class="table table-sm">
-            <thead>
-              <tr>
-                <th>Category</th>
-                <th class="text-end">Amount</th>
-                <th class="text-end">%</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for item in outcome_data %}
-              <tr>
-                <td><span style="display:inline-block;width:12px;height:12px;background-color:{{ item.color }};margin-right:8px;border-radius:2px;"></span><a href="{{ item.url }}" class="text-decoration-none">{{ item.category }}</a></td>
-                <td class="text-end">{{ item.amount|floatformat:2 }} ₽</td>
-                <td class="text-end">{{ item.percent|floatformat:1 }}%</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        {% else %}
-        <p class="text-muted text-center py-5">No outcome data</p>
-        {% endif %}
       </div>
     </div>
   </div>
 </div>
-{% endif %}
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
@@ -167,33 +462,33 @@ const outsideLabelsPlugin = {
     const { ctx, data, chartArea } = chart;
     const total = data.datasets[0].data.reduce((a, b) => a + b, 0);
     if (total === 0) return;
-    
+
     ctx.save();
     ctx.font = '11px sans-serif';
     ctx.textBaseline = 'middle';
-    
+
     const centerX = (chartArea.left + chartArea.right) / 2;
     const centerY = (chartArea.top + chartArea.bottom) / 2;
     const radius = Math.min(chartArea.width, chartArea.height) / 2;
-    
+
     data.datasets[0].data.forEach((value, i) => {
       const meta = chart.getDatasetMeta(0);
       const arc = meta.data[i];
-      
+
       const startAngle = arc.startAngle;
       const endAngle = arc.endAngle;
       const midAngle = (startAngle + endAngle) / 2;
-      
+
       const lineStartX = centerX + Math.cos(midAngle) * radius;
       const lineStartY = centerY + Math.sin(midAngle) * radius;
       const lineEndX = centerX + Math.cos(midAngle) * (radius + 15);
       const lineEndY = centerY + Math.sin(midAngle) * (radius + 15);
-      
+
       const labelX = centerX + Math.cos(midAngle) * (radius + 5);
       const textAlign = midAngle > -Math.PI/2 && midAngle < Math.PI/2 ? 'left' : 'right';
       const label = data.labels[i];
       const percent = ((value / total) * 100).toFixed(0);
-      
+
       if (percent > 9) {
         ctx.beginPath();
         ctx.moveTo(lineStartX, lineStartY);
@@ -201,13 +496,13 @@ const outsideLabelsPlugin = {
         ctx.strokeStyle = '#999';
         ctx.lineWidth = 1;
         ctx.stroke();
-        
+
         ctx.fillStyle = '#333';
         ctx.textAlign = textAlign;
         ctx.fillText(`${label}`, labelX + (textAlign === 'left' ? 5 : -5), lineEndY + (textAlign === 'left' ? 7 : -7));
       }
     });
-    
+
     ctx.restore();
   }
 };
@@ -224,7 +519,7 @@ const colors = [
 new Chart(document.getElementById('incomeChart'), {
   type: 'pie',
   data: {
-    labels: [{% for item in income_data %}'{{ item.category }}'{% if not forloop.last %}, {% endif %}{% endfor %}],
+    labels: [{% for item in income_data %}'{{ item.category|escapejs }}'{% if not forloop.last %}, {% endif %}{% endfor %}],
     datasets: [{
       data: [{% for item in income_data %}{{ item.amount }}{% if not forloop.last %}, {% endif %}{% endfor %}],
       backgroundColor: colors,
@@ -235,13 +530,9 @@ new Chart(document.getElementById('incomeChart'), {
   options: {
     responsive: true,
     maintainAspectRatio: false,
-    layout: {
-      padding: 40
-    },
+    layout: { padding: 40 },
     plugins: {
-      legend: {
-        display: false
-      },
+      legend: { display: false },
       tooltip: {
         callbacks: {
           label: function(context) {
@@ -261,7 +552,7 @@ new Chart(document.getElementById('incomeChart'), {
 new Chart(document.getElementById('outcomeChart'), {
   type: 'pie',
   data: {
-    labels: [{% for item in outcome_data %}'{{ item.category }}'{% if not forloop.last %}, {% endif %}{% endfor %}],
+    labels: [{% for item in outcome_data %}'{{ item.category|escapejs }}'{% if not forloop.last %}, {% endif %}{% endfor %}],
     datasets: [{
       data: [{% for item in outcome_data %}{{ item.amount }}{% if not forloop.last %}, {% endif %}{% endfor %}],
       backgroundColor: colors,
@@ -272,13 +563,9 @@ new Chart(document.getElementById('outcomeChart'), {
   options: {
     responsive: true,
     maintainAspectRatio: false,
-    layout: {
-      padding: 40
-    },
+    layout: { padding: 40 },
     plugins: {
-      legend: {
-        display: false
-      },
+      legend: { display: false },
       tooltip: {
         callbacks: {
           label: function(context) {

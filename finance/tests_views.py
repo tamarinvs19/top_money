@@ -1089,6 +1089,157 @@ class StatisticsViewsTest(TestCase):
         self.assertContains(response, 'Month</a>')
         self.assertContains(response, f'>{self.current_month}/{self.current_year}<')
 
+    def test_statistics_date_jump_month(self):
+        response = self.client.get(
+            reverse('statistics'),
+            {'period': 'month', 'month': '2025-03', 'stat_type': 'income'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['year'], 2025)
+        self.assertEqual(response.context['month'], 3)
+        self.assertEqual(response.context['period'], 'month')
+        self.assertEqual(response.context['stat_type'], 'income')
+
+    def test_statistics_date_jump_year(self):
+        response = self.client.get(
+            reverse('statistics'),
+            {'period': 'year', 'month': '2025-03'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['year'], 2025)
+        self.assertEqual(response.context['period'], 'year')
+
+    def test_statistics_shows_savings_rate_and_tool_links(self):
+        test_date = make_aware(datetime(self.current_year, self.current_month, 15, 12, 0))
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.REFILL,
+            amount=Decimal('5000.00'),
+            currency='RUB',
+            to_asset=self.asset,
+            category='SALARY',
+            date=test_date,
+        )
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.WASTE,
+            amount=Decimal('2000.00'),
+            currency='RUB',
+            from_asset=self.asset,
+            category='PRODUCTS',
+            date=test_date,
+        )
+
+        response = self.client.get(reverse('statistics'))
+
+        self.assertEqual(response.context['total_balance'], Decimal('3000.00'))
+        self.assertEqual(response.context['savings_rate'], Decimal('60.0'))
+        self.assertContains(response, reverse('statistics_dynamics'))
+        self.assertContains(response, reverse('statistics_investments'))
+
+
+class StatisticsDynamicsViewTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='testuser', password='testpass123')
+        self.asset = create_asset_with_balance(
+            self.user, 'Test Card', AssetType.DEBIT_CARD, 'RUB', Decimal('10000.00')
+        )
+        self.client.login(username='testuser', password='testpass123')
+
+    def test_dynamics_requires_login(self):
+        self.client.logout()
+        response = self.client.get(reverse('statistics_dynamics'))
+        self.assertRedirects(response, f"{reverse('login')}?next={reverse('statistics_dynamics')}")
+
+    def test_dynamics_builds_configurable_period(self):
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.REFILL,
+            amount=Decimal('3000.00'),
+            currency='RUB',
+            to_asset=self.asset,
+            category='SALARY',
+            date=make_aware(datetime(2026, 5, 15, 12, 0)),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.WASTE,
+            amount=Decimal('1000.00'),
+            currency='RUB',
+            from_asset=self.asset,
+            category='PRODUCTS',
+            date=make_aware(datetime(2026, 6, 15, 12, 0)),
+        )
+
+        response = self.client.get(
+            reverse('statistics_dynamics'),
+            {'months': 6, 'end': '2026-06'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['months'], 6)
+        self.assertEqual(len(response.context['months_data']), 6)
+        self.assertEqual(response.context['total_income'], Decimal('3000.00'))
+        self.assertEqual(response.context['total_outcome'], Decimal('1000.00'))
+        self.assertEqual(response.context['total_balance'], Decimal('2000.00'))
+        self.assertEqual(response.context['average_income'], Decimal('500.00'))
+        self.assertContains(response, 'dynamicsChart')
+
+    def test_dynamics_clamps_period(self):
+        response = self.client.get(reverse('statistics_dynamics'), {'months': 999})
+        self.assertEqual(response.context['months'], 36)
+
+        response = self.client.get(reverse('statistics_dynamics'), {'months': 1})
+        self.assertEqual(response.context['months'], 2)
+
+
+class StatisticsInvestmentsViewTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='testuser', password='testpass123')
+        self.asset = create_asset_with_balance(
+            self.user, 'Test Card', AssetType.DEBIT_CARD, 'RUB', Decimal('10000.00')
+        )
+        self.saving = SavingAccount.objects.create(
+            user=self.user,
+            name='Savings',
+            type=AssetType.SAVING_ACCOUNT,
+            currency='RUB',
+        )
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.CHANGING_BALANCE,
+            amount=Decimal('5000.00'),
+            currency='RUB',
+            to_asset=self.saving,
+            date=timezone.now(),
+        )
+        self.client.login(username='testuser', password='testpass123')
+
+    def test_investments_requires_login(self):
+        self.client.logout()
+        response = self.client.get(reverse('statistics_investments'))
+        self.assertRedirects(response, f"{reverse('login')}?next={reverse('statistics_investments')}")
+
+    def test_investments_calculates_ratio(self):
+        response = self.client.get(reverse('statistics_investments'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['total_assets'], Decimal('15000.00'))
+        self.assertEqual(response.context['investment_assets'], Decimal('5000.00'))
+        self.assertAlmostEqual(float(response.context['investment_ratio']), 33.33, places=2)
+        self.assertContains(response, 'FIRE')
+        self.assertContains(response, 'Investment ratio')
+
+    def test_investments_builds_fire_defaults(self):
+        response = self.client.get(reverse('statistics_investments'))
+        self.assertIn('fire_number', response.context)
+        self.assertIn('fire_progress', response.context)
+        self.assertGreaterEqual(response.context['default_monthly_contribution'], Decimal('0'))
+
 
 class ProfileViewsTest(TestCase):
     def setUp(self):

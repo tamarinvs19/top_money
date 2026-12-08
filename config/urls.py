@@ -32,6 +32,8 @@ urlpatterns = [
     path('transaction/<uuid:pk>/delete/', views.transaction_delete, name='transaction_delete'),
     
     path('statistics/', views.statistics, name='statistics'),
+    path('statistics/dynamics/', views.statistics_dynamics, name='statistics_dynamics'),
+    path('statistics/investments/', views.statistics_investments, name='statistics_investments'),
     path('statistics/<int:year>/', views.statistics, name='statistics_year'),
     path('statistics/<int:year>/<int:month>/', views.statistics, name='statistics_month'),
     path('statistics/<int:year>/<int:month>/<str:stat_type>/', views.statistics, name='statistics_month_type'),
