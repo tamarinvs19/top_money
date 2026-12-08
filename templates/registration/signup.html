@@ -13,7 +13,7 @@
           {% endif %}
           <div class="mb-3">
             <label class="form-label">Invitation Code</label>
-            <input type="text" name="invitation_code" class="form-control" required />
+            <input type="text" name="invitation_code" class="form-control" value="{{ form.invitation_code.value|default:'' }}" required />
             {% if form.invitation_code %}
             <div class="text-danger">{{ form.invitation_code.errors }}</div>
             {% endif %}

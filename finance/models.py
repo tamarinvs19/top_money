@@ -228,14 +228,26 @@ class BankCashbackCategory(models.Model):
 
 class BankCashbackMonth(models.Model):
     bank = models.ForeignKey(Bank, on_delete=models.CASCADE, related_name='cashback_months')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='bank_cashback_months', blank=True, null=True)
     year = models.PositiveIntegerField()
     month = models.PositiveIntegerField()
     common_limit = models.DecimalField(max_digits=15, decimal_places=2, blank=True, null=True, help_text='Common monthly limit for this bank')
     max_categories = models.PositiveIntegerField(default=None, blank=True, null=True, help_text='Max categories to select (defaults to bank limit)')
 
     class Meta:
-        unique_together = ('bank', 'year', 'month')
         ordering = ['-year', '-month']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['bank', 'user', 'year', 'month'],
+                condition=models.Q(user__isnull=False),
+                name='uniq_bank_month_per_user',
+            ),
+            models.UniqueConstraint(
+                fields=['bank', 'year', 'month'],
+                condition=models.Q(user__isnull=True),
+                name='uniq_bank_month_legacy',
+            ),
+        ]
 
     def __str__(self):
         return f"{self.bank.name} - {self.year}-{self.month:02d}"
@@ -270,13 +282,30 @@ class BankCashbackMonthCategory(models.Model):
 class BankCashbackSelection(models.Model):
     bank_cashback_month = models.ForeignKey(BankCashbackMonth, on_delete=models.CASCADE, related_name='selections')
     bank_cashback_category = models.ForeignKey(BankCashbackCategory, on_delete=models.CASCADE)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='bank_cashback_selections', blank=True, null=True)
     is_selected = models.BooleanField(default=True)
 
     class Meta:
-        unique_together = ('bank_cashback_month', 'bank_cashback_category')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['bank_cashback_month', 'user', 'bank_cashback_category'],
+                condition=models.Q(user__isnull=False),
+                name='uniq_bank_selection_per_user',
+            ),
+            models.UniqueConstraint(
+                fields=['bank_cashback_month', 'bank_cashback_category'],
+                condition=models.Q(user__isnull=True),
+                name='uniq_bank_selection_legacy',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.user_id is None and self.bank_cashback_month_id:
+            self.user_id = self.bank_cashback_month.user_id
+        super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.bank_cashback_month} - {self.bank_cashback_category.get_category_display()}: {'selected' if self.is_selected else 'not selected'}"
+        return f"{self.bank_cashback_month} - {self.bank_cashback_category}: {'selected' if self.is_selected else 'not selected'}"
 
 
 class Asset(models.Model):

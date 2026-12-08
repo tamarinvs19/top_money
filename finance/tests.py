@@ -2513,6 +2513,17 @@ class InvitationCodeSignupTest(TestCase):
         self.invitation_code.refresh_from_db()
         self.assertTrue(self.invitation_code.is_used)
 
+    def test_signup_link_prefills_invitation_code(self):
+        response = self.client.get('/signup/', {
+            'invitation_code': self.invitation_code.code,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            f'name="invitation_code" class="form-control" value="{self.invitation_code.code}"',
+        )
+
     def test_signup_without_invitation_code(self):
         response = self.client.post('/signup/', {
             'username': 'newuser',
@@ -2986,6 +2997,167 @@ class CashbackOverviewViewTest(TestCase):
         self.assertContains(response, 'Products')
         # Should NOT show cat2 (Fuel) since it belongs to next month only
         self.assertNotContains(response, 'Fuel')
+
+
+class CashbackUserIsolationTest(TestCase):
+    """Cashback data is owned by the user who created it."""
+
+    def setUp(self):
+        from finance.models import CashbackCategory
+
+        self.user = User.objects.create_user(username='first', password='testpass123')
+        self.other_user = User.objects.create_user(username='second', password='testpass123')
+        self.bank = Bank.objects.create(name='Sberbank', cashback_categories_limit=3)
+        self.category = CashbackCategory.objects.create(name='Products')
+        self.client.force_login(self.user)
+
+    def _create_month_for(self, user):
+        from finance.models import BankCashbackCategory, BankCashbackMonth, BankCashbackMonthCategory
+
+        today = timezone.now()
+        month = BankCashbackMonth.objects.create(
+            bank=self.bank,
+            user=user,
+            year=today.year,
+            month=today.month,
+        )
+        BankCashbackMonthCategory.objects.create(
+            bank_cashback_month=month,
+            category=self.category,
+            percent=Decimal('5.0'),
+        )
+        bank_category, _ = BankCashbackCategory.objects.get_or_create(
+            bank=self.bank,
+            category=self.category,
+            defaults={'percent': Decimal('5.0')},
+        )
+        return month, bank_category
+
+    def test_selection_assigns_creator(self):
+        from finance.models import BankCashbackSelection
+
+        today = timezone.now()
+        month, bank_category = self._create_month_for(self.user)
+
+        response = self.client.get(
+            f'/bank/{self.bank.pk}/cashback/{today.year}/{today.month}/select/{bank_category.pk}/'
+        )
+
+        self.assertEqual(response.status_code, 302)
+        selection = BankCashbackSelection.objects.get(bank_cashback_month=month)
+        self.assertEqual(selection.user, self.user)
+
+    def test_selection_is_not_visible_to_other_user(self):
+        from finance.models import BankCashbackSelection
+
+        today = timezone.now()
+        month, bank_category = self._create_month_for(self.user)
+        BankCashbackSelection.objects.create(
+            bank_cashback_month=month,
+            bank_cashback_category=bank_category,
+            user=self.user,
+            is_selected=True,
+        )
+        self._create_month_for(self.other_user)
+
+        response = self.client.get(f'/bank/{self.bank.pk}/')
+        self.assertEqual(
+            [cat.category.name for cat in response.context['current_selected']],
+            ['Products'],
+        )
+
+        self.client.force_login(self.other_user)
+        response = self.client.get(f'/bank/{self.bank.pk}/')
+        self.assertEqual(response.context['current_selected'], [])
+
+    def test_cashback_overview_is_not_visible_to_other_user(self):
+        from finance.models import BankCashbackSelection
+
+        today = timezone.now()
+        month, bank_category = self._create_month_for(self.user)
+        BankCashbackSelection.objects.create(
+            bank_cashback_month=month,
+            bank_cashback_category=bank_category,
+            user=self.user,
+            is_selected=True,
+        )
+        self._create_month_for(self.other_user)
+
+        self.client.force_login(self.other_user)
+        response = self.client.get(f'/cashback/{today.year}/{today.month}/')
+        self.assertEqual(response.status_code, 200)
+        bank_entry = response.context['banks_with_cashback'][0]
+        self.assertEqual(bank_entry['categories'], [])
+
+    def test_saved_month_categories_are_user_specific(self):
+        from finance.models import BankCashbackMonth, BankCashbackMonthCategory, CashbackCategory
+
+        today = timezone.now()
+        other_category = CashbackCategory.objects.create(name='Transport')
+
+        self.client.post(
+            f'/bank/{self.bank.pk}/cashback/{today.year}/{today.month}/save/',
+            {
+                'category_ids[]': [self.category.pk],
+                f'percent_{self.category.pk}': '5.0',
+            },
+        )
+        self.client.force_login(self.other_user)
+        self.client.post(
+            f'/bank/{self.bank.pk}/cashback/{today.year}/{today.month}/save/',
+            {
+                'category_ids[]': [other_category.pk],
+                f'percent_{other_category.pk}': '3.0',
+            },
+        )
+
+        first_month = BankCashbackMonth.objects.get(user=self.user, bank=self.bank)
+        second_month = BankCashbackMonth.objects.get(user=self.other_user, bank=self.bank)
+        self.assertEqual(
+            list(
+                BankCashbackMonthCategory.objects.filter(
+                    bank_cashback_month=first_month
+                ).values_list('category__name', flat=True)
+            ),
+            ['Products'],
+        )
+        self.assertEqual(
+            list(
+                BankCashbackMonthCategory.objects.filter(
+                    bank_cashback_month=second_month
+                ).values_list('category__name', flat=True)
+            ),
+            ['Transport'],
+        )
+
+    def test_selection_inherits_user_from_month(self):
+        from finance.models import BankCashbackSelection
+
+        month, bank_category = self._create_month_for(self.user)
+        selection = BankCashbackSelection.objects.create(
+            bank_cashback_month=month,
+            bank_cashback_category=bank_category,
+        )
+
+        self.assertEqual(selection.user, self.user)
+
+    def test_same_month_can_exist_for_different_users(self):
+        from finance.models import BankCashbackMonth
+
+        today = timezone.now()
+        BankCashbackMonth.objects.create(
+            bank=self.bank, user=self.user, year=today.year, month=today.month
+        )
+        BankCashbackMonth.objects.create(
+            bank=self.bank, user=self.other_user, year=today.year, month=today.month
+        )
+
+        self.assertEqual(
+            BankCashbackMonth.objects.filter(
+                bank=self.bank, year=today.year, month=today.month
+            ).count(),
+            2,
+        )
 
 
 class CashbackCategoryModelTest(TestCase):

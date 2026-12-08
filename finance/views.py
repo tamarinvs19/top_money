@@ -9,7 +9,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
 from django.db import models, transaction
-from django.http import JsonResponse, HttpResponse
+from django.http import JsonResponse, HttpResponse, Http404
 from django.conf import settings
 from django import forms
 from django.views.decorators.http import require_POST
@@ -28,6 +28,66 @@ from finance.currency import CurrencyConverter
 
 
 DEFAULT_TRANSACTION_TIME = '12:00'
+
+
+def cashback_month_for_user(bank, year, month, user):
+    """Return the user's cashback month, falling back to legacy unowned rows."""
+    months = BankCashbackMonth.objects.filter(bank=bank, year=year, month=month)
+    return months.filter(user=user).first() or months.filter(user__isnull=True).first()
+
+
+def get_or_create_cashback_month(bank, year, month, user):
+    cashback_month = cashback_month_for_user(bank, year, month, user)
+    if cashback_month is not None:
+        if cashback_month.user_id is None:
+            cashback_month.user = user
+            cashback_month.save(update_fields=['user'])
+        return cashback_month, False
+    return BankCashbackMonth.objects.create(
+        bank=bank,
+        user=user,
+        year=year,
+        month=month,
+        common_limit=None,
+        max_categories=None,
+    ), True
+
+
+def cashback_selection_queryset(cashback_month, user):
+    """Return selections owned by the user, including legacy unowned rows."""
+    return BankCashbackSelection.objects.filter(
+        models.Q(user=user) | models.Q(user__isnull=True),
+        bank_cashback_month=cashback_month,
+    )
+
+
+def cashback_selection_for_user(cashback_month, bank_category, user):
+    selections = BankCashbackSelection.objects.filter(
+        bank_cashback_month=cashback_month,
+        bank_cashback_category=bank_category,
+    )
+    selection = selections.filter(user=user).first()
+    if selection is None:
+        selection = selections.filter(user__isnull=True).first()
+        if selection is not None:
+            selection.user = user
+            selection.save(update_fields=['user'])
+    return selection
+
+
+def set_cashback_selection(cashback_month, bank_category, user, is_selected):
+    selection = cashback_selection_for_user(cashback_month, bank_category, user)
+    if selection is None:
+        selection = BankCashbackSelection.objects.create(
+            bank_cashback_month=cashback_month,
+            bank_cashback_category=bank_category,
+            user=user,
+            is_selected=is_selected,
+        )
+    elif selection.is_selected != is_selected:
+        selection.is_selected = is_selected
+        selection.save(update_fields=['is_selected'])
+    return selection
 
 
 def transaction_amount_in_rub(transaction):
@@ -72,7 +132,9 @@ def signup(request):
             login(request, user)
             return redirect('transactions')
     else:
-        form = SignupForm()
+        form = SignupForm(initial={
+            'invitation_code': request.GET.get('invitation_code', '').strip(),
+        })
     return render(request, 'registration/signup.html', {'form': form})
 
 
@@ -1080,17 +1142,16 @@ def bank_view(request, pk):
         next_year = current_year
         next_month = current_month + 1
 
-    current_month_obj = BankCashbackMonth.objects.filter(bank=bank, year=current_year, month=current_month).first()
-    next_month_obj = BankCashbackMonth.objects.filter(bank=bank, year=next_year, month=next_month).first()
+    current_month_obj = cashback_month_for_user(bank, current_year, current_month, request.user)
+    next_month_obj = cashback_month_for_user(bank, next_year, next_month, request.user)
 
     def get_month_data(month_obj):
         """Get selected and available categories for a specific month."""
         if not month_obj:
             return None, [], [], {}, {}
         
-        # Get selections for this month
-        selections = BankCashbackSelection.objects.filter(
-            bank_cashback_month=month_obj,
+        # Get selections for this month owned by the current user
+        selections = cashback_selection_queryset(month_obj, request.user).filter(
             is_selected=True
         ).select_related('bank_cashback_category__category')
         
@@ -1114,12 +1175,21 @@ def bank_view(request, pk):
         
         # Available: BankCashbackCategory objects for this bank that are not selected
         # and have been configured for this month via BankCashbackMonthCategory
-        available = BankCashbackCategory.objects.filter(
-            bank=bank,
-            category_id__in=month_category_ids
-        ).exclude(id__in=selected_ids).select_related('category')
+        available = list(
+            BankCashbackCategory.objects.filter(
+                bank=bank,
+                category_id__in=month_category_ids
+            ).exclude(id__in=selected_ids).select_related('category')
+        )
+
+        # Prefer the user's month-specific percent/limit over the shared bank value.
+        for cat in selected + available:
+            values = month_category_values.get(cat.category_id)
+            if values:
+                cat.percent = values['percent']
+                cat.limit = values['limit']
         
-        return month_obj, selected, list(available), month_category_ids, month_category_values
+        return month_obj, selected, available, month_category_ids, month_category_values
 
     current_month_obj, current_selected, current_available, current_month_cat_ids, current_month_cat_values = get_month_data(current_month_obj)
     next_month_obj, next_selected, next_available, next_month_cat_ids, next_month_cat_values = get_month_data(next_month_obj)
@@ -1152,11 +1222,8 @@ def bank_view(request, pk):
 def add_cashback_categories(request, pk, year, month):
     bank = get_object_or_404(Bank, pk=pk)
 
-    cashback_month, created = BankCashbackMonth.objects.get_or_create(
-        bank=bank,
-        year=int(year),
-        month=int(month),
-        defaults={'common_limit': None, 'max_categories': None}
+    cashback_month, created = get_or_create_cashback_month(
+        bank, int(year), int(month), request.user
     )
 
     # Get all cashback categories and create bank-specific ones
@@ -1176,34 +1243,39 @@ def add_cashback_categories(request, pk, year, month):
 @login_required
 def select_cashback_category(request, pk, year, month, category_id):
     bank = get_object_or_404(Bank, pk=pk)
-    cashback_month = get_object_or_404(BankCashbackMonth, bank=bank, year=int(year), month=int(month))
+    cashback_month = cashback_month_for_user(bank, int(year), int(month), request.user)
+    if cashback_month is None:
+        raise Http404
     category = get_object_or_404(BankCashbackCategory, pk=category_id, bank=bank)
 
-    selection, created = BankCashbackSelection.objects.get_or_create(
-        bank_cashback_month=cashback_month,
-        bank_cashback_category=category,
-        defaults={'is_selected': True}
-    )
+    selection = cashback_selection_for_user(cashback_month, category, request.user)
+    created = selection is None
+    if created:
+        selection = BankCashbackSelection.objects.create(
+            bank_cashback_month=cashback_month,
+            bank_cashback_category=category,
+            user=request.user,
+            is_selected=True,
+        )
 
-    selected_count = BankCashbackSelection.objects.filter(
-        bank_cashback_month=cashback_month,
-        is_selected=True
-    ).count()
+    selected_count = cashback_selection_queryset(
+        cashback_month, request.user
+    ).filter(is_selected=True).count()
 
     max_categories = cashback_month.get_max_categories()
 
     if created:
         if selected_count > max_categories:
             selection.is_selected = False
-            selection.save()
+            selection.save(update_fields=['is_selected'])
         return redirect('bank_view', pk=pk)
 
     if selection.is_selected:
         selection.is_selected = False
-        selection.save()
+        selection.save(update_fields=['is_selected'])
     elif selected_count < max_categories:
         selection.is_selected = True
-        selection.save()
+        selection.save(update_fields=['is_selected'])
 
     return redirect('bank_view', pk=pk)
 
@@ -1211,7 +1283,9 @@ def select_cashback_category(request, pk, year, month, category_id):
 @login_required
 def bank_cashback_edit(request, pk, year, month):
     bank = get_object_or_404(Bank, pk=pk)
-    cashback_month = get_object_or_404(BankCashbackMonth, bank=bank, year=int(year), month=int(month))
+    cashback_month, created = get_or_create_cashback_month(
+        bank, int(year), int(month), request.user
+    )
 
     if request.method == 'POST':
         common_limit = request.POST.get('common_limit')
@@ -1285,10 +1359,11 @@ def cashback_overview(request, year=None, month=None):
     all_banks = Bank.objects.all()
 
     for bank in all_banks:
-        cashback_month = BankCashbackMonth.objects.filter(bank=bank, year=year, month=month).first()
+        cashback_month = cashback_month_for_user(bank, year, month, request.user)
         if cashback_month:
-            selections = BankCashbackSelection.objects.filter(
-                bank_cashback_month=cashback_month,
+            selections = cashback_selection_queryset(
+                cashback_month, request.user
+            ).filter(
                 is_selected=True
             ).select_related('bank_cashback_category__category')
             
@@ -1300,12 +1375,25 @@ def cashback_overview(request, year=None, month=None):
                 bank_cashback_month=cashback_month
             )
             month_category_ids = set(mc.category_id for mc in month_cat_configs)
+            month_category_values = {
+                mc.category_id: {'percent': mc.percent, 'limit': mc.limit}
+                for mc in month_cat_configs
+            }
             
             # Get BankCashbackCategory for this month only, excluding selected ones
-            all_bank_cats = BankCashbackCategory.objects.filter(
-                bank=bank,
-                category_id__in=month_category_ids
-            ).exclude(id__in=selected_ids).select_related('category')
+            all_bank_cats = list(
+                BankCashbackCategory.objects.filter(
+                    bank=bank,
+                    category_id__in=month_category_ids
+                ).exclude(id__in=selected_ids).select_related('category')
+            )
+
+            # Prefer the user's month-specific percent/limit over the shared bank value.
+            for cat in categories + all_bank_cats:
+                values = month_category_values.get(cat.category_id)
+                if values:
+                    cat.percent = values['percent']
+                    cat.limit = values['limit']
             
             banks_with_cashback.append({
                 'bank': bank,
@@ -1334,16 +1422,16 @@ def cashback_overview_save(request, pk, year, month):
     Save category selections from cashback overview page.
     """
     bank = get_object_or_404(Bank, pk=pk)
-    cashback_month = get_object_or_404(BankCashbackMonth, bank=bank, year=int(year), month=int(month))
+    cashback_month, created = get_or_create_cashback_month(
+        bank, int(year), int(month), request.user
+    )
     
     if request.method == 'POST':
         selected_ids_str = request.POST.getlist('selected_ids[]')
         selected_ids = [int(cid) for cid in selected_ids_str if cid.strip()]
         
-        # Deselect all first
-        BankCashbackSelection.objects.filter(
-            bank_cashback_month=cashback_month
-        ).update(is_selected=False)
+        # Deselect all of the current user's selections first
+        cashback_selection_queryset(cashback_month, request.user).update(is_selected=False)
         
         # Select the chosen ones (up to max limit)
         max_categories = cashback_month.get_max_categories()
@@ -1354,11 +1442,7 @@ def cashback_overview_save(request, pk, year, month):
                 break
             try:
                 bank_cat = BankCashbackCategory.objects.get(pk=bank_cat_id, bank=bank)
-                BankCashbackSelection.objects.update_or_create(
-                    bank_cashback_month=cashback_month,
-                    bank_cashback_category=bank_cat,
-                    defaults={'is_selected': True}
-                )
+                set_cashback_selection(cashback_month, bank_cat, request.user, True)
                 selected_count += 1
             except BankCashbackCategory.DoesNotExist:
                 pass
@@ -1369,34 +1453,39 @@ def cashback_overview_save(request, pk, year, month):
 @login_required
 def cashback_overview_select(request, year, month, bank_id):
     bank = get_object_or_404(Bank, pk=bank_id)
-    cashback_month = get_object_or_404(BankCashbackMonth, bank=bank, year=int(year), month=int(month))
+    cashback_month, created_month = get_or_create_cashback_month(
+        bank, int(year), int(month), request.user
+    )
     category_id = request.POST.get('category_id')
 
     if category_id:
         category = get_object_or_404(BankCashbackCategory, pk=category_id, bank=bank)
-        selection, created = BankCashbackSelection.objects.get_or_create(
-            bank_cashback_month=cashback_month,
-            bank_cashback_category=category,
-            defaults={'is_selected': True}
-        )
+        selection = cashback_selection_for_user(cashback_month, category, request.user)
+        created = selection is None
+        if created:
+            selection = BankCashbackSelection.objects.create(
+                bank_cashback_month=cashback_month,
+                bank_cashback_category=category,
+                user=request.user,
+                is_selected=True,
+            )
 
-        selected_count = BankCashbackSelection.objects.filter(
-            bank_cashback_month=cashback_month,
-            is_selected=True
-        ).count()
+        selected_count = cashback_selection_queryset(
+            cashback_month, request.user
+        ).filter(is_selected=True).count()
 
         max_categories = cashback_month.get_max_categories()
 
         if created:
             if selected_count > max_categories:
                 selection.is_selected = False
-                selection.save()
+                selection.save(update_fields=['is_selected'])
         elif selection.is_selected:
             selection.is_selected = False
-            selection.save()
+            selection.save(update_fields=['is_selected'])
         elif selected_count < max_categories:
             selection.is_selected = True
-            selection.save()
+            selection.save(update_fields=['is_selected'])
 
     return redirect('cashback_overview', year=year, month=month)
 
@@ -1409,12 +1498,9 @@ def bank_save_categories(request, pk, year, month):
     """
     bank = get_object_or_404(Bank, pk=pk)
     
-    # Get or create BankCashbackMonth for this month
-    cashback_month, created = BankCashbackMonth.objects.get_or_create(
-        bank=bank,
-        year=int(year),
-        month=int(month),
-        defaults={'common_limit': None, 'max_categories': None}
+    # Get or create the user's BankCashbackMonth for this month
+    cashback_month, created = get_or_create_cashback_month(
+        bank, int(year), int(month), request.user
     )
 
     if request.method == 'POST':
@@ -1485,19 +1571,32 @@ def bank_select_categories(request, pk, year, month):
     """
     bank = get_object_or_404(Bank, pk=pk)
     
-    cashback_month, created = BankCashbackMonth.objects.get_or_create(
-        bank=bank,
-        year=int(year),
-        month=int(month),
-        defaults={'common_limit': None, 'max_categories': None}
+    cashback_month, created = get_or_create_cashback_month(
+        bank, int(year), int(month), request.user
     )
     
     # Get all categories available for this bank
-    bank_categories = BankCashbackCategory.objects.filter(bank=bank).select_related('category')
+    bank_categories = list(
+        BankCashbackCategory.objects.filter(bank=bank).select_related('category')
+    )
+
+    # Show this user's month-specific percent/limit when available.
+    month_category_values = {
+        mc.category_id: mc
+        for mc in BankCashbackMonthCategory.objects.filter(
+            bank_cashback_month=cashback_month
+        )
+    }
+    for cat in bank_categories:
+        month_category = month_category_values.get(cat.category_id)
+        if month_category is not None:
+            cat.percent = month_category.percent
+            cat.limit = month_category.limit
     
     # Get currently selected categories for this month
-    selections = BankCashbackSelection.objects.filter(
-        bank_cashback_month=cashback_month,
+    selections = cashback_selection_queryset(
+        cashback_month, request.user
+    ).filter(
         is_selected=True
     ).select_related('bank_cashback_category')
     selected_ids = set(s.bank_cashback_category_id for s in selections)
@@ -1508,20 +1607,14 @@ def bank_select_categories(request, pk, year, month):
         
         max_categories = cashback_month.get_max_categories()
         
-        # First, deselect all current selections
-        BankCashbackSelection.objects.filter(
-            bank_cashback_month=cashback_month
-        ).update(is_selected=False)
+        # First, deselect all of the current user's selections
+        cashback_selection_queryset(cashback_month, request.user).update(is_selected=False)
         
         # Then select up to max_categories
         selected_count = 0
         for cat in bank_categories:
             if cat.id in selected_category_ids and selected_count < max_categories:
-                BankCashbackSelection.objects.update_or_create(
-                    bank_cashback_month=cashback_month,
-                    bank_cashback_category=cat,
-                    defaults={'is_selected': True}
-                )
+                set_cashback_selection(cashback_month, cat, request.user, True)
                 selected_count += 1
         
         return redirect('bank_view', pk=pk)
@@ -1552,21 +1645,16 @@ def bank_save_month_selection(request, pk, year, month):
     """
     bank = get_object_or_404(Bank, pk=pk)
     
-    cashback_month, created = BankCashbackMonth.objects.get_or_create(
-        bank=bank,
-        year=int(year),
-        month=int(month),
-        defaults={'common_limit': None, 'max_categories': None}
+    cashback_month, created = get_or_create_cashback_month(
+        bank, int(year), int(month), request.user
     )
     
     if request.method == 'POST':
         selected_ids_str = request.POST.get('selected_ids', '')
         selected_ids = [int(cid) for cid in selected_ids_str.split(',') if cid.strip()]
         
-        # Deselect all first
-        BankCashbackSelection.objects.filter(
-            bank_cashback_month=cashback_month
-        ).update(is_selected=False)
+        # Deselect all of the current user's selections first
+        cashback_selection_queryset(cashback_month, request.user).update(is_selected=False)
         
         # Select the chosen ones (up to max limit)
         max_categories = cashback_month.get_max_categories()
@@ -1577,11 +1665,7 @@ def bank_save_month_selection(request, pk, year, month):
                 break
             try:
                 bank_cat = BankCashbackCategory.objects.get(pk=bank_cat_id, bank=bank)
-                BankCashbackSelection.objects.update_or_create(
-                    bank_cashback_month=cashback_month,
-                    bank_cashback_category=bank_cat,
-                    defaults={'is_selected': True}
-                )
+                set_cashback_selection(cashback_month, bank_cat, request.user, True)
                 selected_count += 1
             except BankCashbackCategory.DoesNotExist:
                 pass
