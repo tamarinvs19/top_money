@@ -10,7 +10,7 @@ from django.utils.timezone import make_aware
 from decimal import Decimal
 from datetime import datetime, timedelta
 
-from finance.models import Asset, DebitCardAsset, Transaction, AssetType, TransactionType, CashAsset, SavingAccount, EWalletAsset, InvitationCode, CommissionType, Provider, Bank, RecentAsset
+from finance.models import Asset, DebitCardAsset, CreditCardAsset, Transaction, AssetType, TransactionType, CashAsset, SavingAccount, EWalletAsset, InvitationCode, CommissionType, Provider, Bank, RecentAsset
 
 
 def create_asset_with_balance(user, name, asset_type, currency, balance_amount):
@@ -121,6 +121,99 @@ class TransactionViewsTest(TestCase):
     def test_transactions_navigation(self):
         response = self.client.get(reverse('transactions_month', args=[2026, 1]))
         self.assertEqual(response.status_code, 200)
+
+    def test_transactions_page_shows_summary_tiles_and_count(self):
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.REFILL,
+            amount=Decimal('5000.00'),
+            currency='RUB',
+            to_asset=self.asset,
+            category='SALARY',
+            date=make_aware(datetime(2026, 2, 18, 10, 0)),
+        )
+
+        response = self.client.get(reverse('transactions_month', args=[2026, 2]))
+
+        self.assertContains(response, 'stat-tile--income')
+        self.assertContains(response, 'stat-tile--expense')
+        self.assertContains(response, 'stat-tile--balance')
+        self.assertContains(response, 'stat-tile--count')
+        self.assertEqual(response.context['transaction_count'], 1)
+
+    def test_transaction_row_shows_asset_fee_and_stats_flag(self):
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.WASTE,
+            amount=Decimal('100.00'),
+            currency='RUB',
+            from_asset=self.asset,
+            category='PRODUCTS',
+            description='Groceries for the week',
+            commission_rate=Decimal('2'),
+            commission_type=CommissionType.PERCENT,
+            exclude_from_stats=True,
+            date=make_aware(datetime(2026, 2, 18, 14, 30)),
+        )
+
+        response = self.client.get(reverse('transactions_month', args=[2026, 2]))
+
+        self.assertNotContains(response, '14:30')
+        self.assertContains(response, 'Groceries for the week')
+        self.assertContains(response, 'Test Card')
+        self.assertContains(response, 'Fee 2.00 ₽')
+        self.assertContains(response, 'Not in stats')
+        self.assertContains(response, '−100.00')
+
+    def test_transaction_row_shows_asset_bank_logo(self):
+        bank = Bank.objects.create(name='Sberbank')
+        self.asset.bank = bank
+        self.asset.save()
+
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.WASTE,
+            amount=Decimal('100.00'),
+            currency='RUB',
+            from_asset=self.asset,
+            category='PRODUCTS',
+            date=make_aware(datetime(2026, 2, 18, 14, 30)),
+        )
+
+        response = self.client.get(reverse('transactions_month', args=[2026, 2]))
+
+        self.assertContains(response, '/static/banks/sberbank.svg')
+
+    def test_transaction_row_distinguishes_asset_types(self):
+        bank = Bank.objects.create(name='Sberbank')
+        self.asset.name = 'Main Card'
+        self.asset.bank = bank
+        self.asset.save()
+
+        credit_card = CreditCardAsset.objects.create(
+            user=self.user,
+            name='Credit Card',
+            type=AssetType.CREDIT_CARD,
+            currency='RUB',
+            bank=bank,
+        )
+
+        Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.TRANSFER,
+            amount=Decimal('50.00'),
+            currency='RUB',
+            from_asset=self.asset,
+            to_asset=credit_card,
+            date=make_aware(datetime(2026, 2, 18, 14, 30)),
+        )
+
+        response = self.client.get(reverse('transactions_month', args=[2026, 2]))
+
+        self.assertContains(response, '>Debit<')
+        self.assertContains(response, '>Credit<')
+        self.assertContains(response, 'Main Card')
+        self.assertContains(response, 'Credit Card')
     
     def test_transaction_add_get(self):
         response = self.client.get(reverse('transaction_add'))

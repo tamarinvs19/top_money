@@ -198,6 +198,32 @@ def transactions(request, year=None, month=None, asset_uuid=None):
     if selected_category:
         transactions_list = transactions_list.filter(category=selected_category)
 
+    transactions_list = list(transactions_list)
+    asset_ids = {
+        asset_id
+        for t in transactions_list
+        for asset_id in (t.from_asset_id, t.to_asset_id)
+        if asset_id
+    }
+    if asset_ids:
+        assets_by_id = {
+            asset.pk: asset
+            for asset in Asset.objects.select_subclasses().select_related(
+                'debitcardasset__bank',
+                'creditcardasset__bank',
+                'depositasset__bank',
+                'savingaccount__bank',
+                'ewalletasset__provider',
+            ).filter(pk__in=asset_ids)
+        }
+        for t in transactions_list:
+            from_asset = assets_by_id.get(t.from_asset_id)
+            if from_asset is not None:
+                t.from_asset = from_asset
+            to_asset = assets_by_id.get(t.to_asset_id)
+            if to_asset is not None:
+                t.to_asset = to_asset
+
     if period == 'year':
         if asset_uuid:
             prev_url = reverse('transactions_year_asset', args=[prev_date, asset_uuid])
@@ -245,9 +271,11 @@ def transactions(request, year=None, month=None, asset_uuid=None):
                 month_expense += transaction_amount_in_rub(t)
     
     month_balance = month_income - month_expense
+    transaction_count = sum(len(day_data['transactions']) for day_data in grouped.values())
     
     return render(request, 'transactions.html', {
         'transactions_by_day': grouped,
+        'transaction_count': transaction_count,
         'year': int(year),
         'month': int(month) if month is not None else None,
         'period': period,

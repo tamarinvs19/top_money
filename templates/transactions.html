@@ -1,109 +1,705 @@
 {% extends 'base.html' %}
+{% load finance_extras %}
 {% block title %}Transactions - Finance Manager{% endblock %}
-{% block content %}
-<div class="d-flex justify-content-between align-items-center mb-2">
-  <h2>Transactions</h2>
-  <a href="{% url 'transaction_add' %}" class="btn btn-primary">+ Add Transaction</a>
-</div>
 
-<div class="card mb-2">
-  <div class="card-body">
-    <div class="d-flex justify-content-between align-items-center">
-      <a href="{{ prev_url }}" class="btn btn-sm btn-outline-secondary">&larr; Prev</a>
-      {% if asset %}
-        <div class="row align-items-center justify-content-center">
-          <div class="col">
-            <h6 class="mb-0">{% if period == 'year' %}{{ year }}{% else %}{{ month }}/{{ year }}{% endif %}</h6>
-            <h6 class="mb-0 text-center">{{ asset.name }}</h6>
+{% block extra_css %}
+<style>
+  .transactions-page {
+    --tx-income: #198754;
+    --tx-expense: #dc3545;
+    --tx-transfer: #0d6efd;
+    --tx-balance: #6c757d;
+  }
+
+  .transactions-page .summary-card,
+  .transactions-page .day-card {
+    border: 0;
+    border-radius: 0.9rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+
+  .transactions-page .summary-card {
+    overflow: hidden;
+  }
+
+  .period-nav {
+    width: 38px;
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .period-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+
+  .period-subtitle {
+    color: #6c757d;
+    font-size: 0.8rem;
+    margin-top: 0.15rem;
+  }
+
+  .stat-tile {
+    height: 100%;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    background: #f8f9fa;
+  }
+
+  .stat-label {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.15rem;
+    color: #6c757d;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .stat-value {
+    display: block;
+    font-size: 1rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .stat-tile--income {
+    background: #f0fbf5;
+    border-color: #d1e7dd;
+  }
+
+  .stat-tile--income .stat-value {
+    color: var(--tx-income);
+  }
+
+  .stat-tile--expense {
+    background: #fff5f5;
+    border-color: #f8d7da;
+  }
+
+  .stat-tile--expense .stat-value {
+    color: var(--tx-expense);
+  }
+
+  .stat-tile--balance {
+    background: #f3f7ff;
+    border-color: #dbe7ff;
+  }
+
+  .stat-tile--balance .stat-value {
+    color: var(--tx-transfer);
+  }
+
+  .stat-tile--negative .stat-value {
+    color: var(--tx-expense);
+  }
+
+  .stat-tile--count .stat-value {
+    color: #343a40;
+  }
+
+  .filter-block {
+    border-top: 1px solid #edf0f2;
+  }
+
+  .filter-title {
+    color: #6c757d;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .filter-block .form-label {
+    color: #6c757d;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .transactions-page .day-card {
+    overflow: hidden;
+  }
+
+  .day-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.7rem 1rem;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color 0.15s ease;
+  }
+
+  .day-header:hover {
+    background: #f8f9fa;
+    color: inherit;
+  }
+
+  .day-date {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    flex-shrink: 0;
+  }
+
+  .day-weekday {
+    color: #6c757d;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .day-day {
+    font-size: 0.98rem;
+    font-weight: 700;
+  }
+
+  .day-count {
+    color: #adb5bd;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  .day-total {
+    font-size: 0.95rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .day-add {
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #f1f3f5;
+    color: #6c757d;
+    font-size: 0.75rem;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .day-header:hover .day-add {
+    background: #0d6efd;
+    color: #fff;
+  }
+
+  .transaction-row {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.8rem 1rem;
+    border-top: 1px solid #edf0f2;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color 0.15s ease;
+  }
+
+  .transaction-row:hover {
+    background: #f8f9fa;
+    color: inherit;
+  }
+
+  .transaction-icon {
+    width: 40px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    flex-shrink: 0;
+    font-size: 1rem;
+  }
+
+  .transaction--income .transaction-icon {
+    background: #e8f7ef;
+    color: var(--tx-income);
+  }
+
+  .transaction--expense .transaction-icon {
+    background: #fdecec;
+    color: var(--tx-expense);
+  }
+
+  .transaction--transfer .transaction-icon {
+    background: #eaf1ff;
+    color: var(--tx-transfer);
+  }
+
+  .transaction--balance .transaction-icon {
+    background: #eef0f2;
+    color: var(--tx-balance);
+  }
+
+  .transaction-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .transaction-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .transaction-category {
+    overflow: hidden;
+    font-size: 0.94rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .transaction-description {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: #6c757d;
+    font-size: 0.82rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .transaction-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.7rem;
+    margin-top: 0.2rem;
+    color: #6c757d;
+    font-size: 0.78rem;
+  }
+
+  .meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .transaction-assets {
+    max-width: 100%;
+    flex-wrap: wrap;
+    row-gap: 0.15rem;
+  }
+
+  .asset-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .asset-type {
+    flex-shrink: 0;
+    padding: 0.02rem 0.28rem;
+    border-radius: 0.25rem;
+    background: #eef0f2;
+    color: #6c757d;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1.35;
+    text-transform: uppercase;
+  }
+
+  .asset-logo {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    object-fit: contain;
+    background: #fff;
+  }
+
+  .asset-logo--provider {
+    border-radius: 4px;
+  }
+
+  .asset-logo--placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #f1f3f5;
+    color: #adb5bd;
+    font-size: 0.58rem;
+  }
+
+  .asset-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .asset-arrow {
+    flex-shrink: 0;
+    color: #adb5bd;
+    font-size: 0.7rem;
+  }
+
+  .meta-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.08rem 0.4rem;
+    border: 1px solid #e3e6e8;
+    border-radius: 999px;
+    background: #f8f9fa;
+    color: #6c757d;
+    font-size: 0.68rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .transaction-side {
+    flex-shrink: 0;
+    text-align: right;
+  }
+
+  .transaction-amount {
+    display: block;
+    font-size: 1rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .transaction--income .transaction-amount {
+    color: var(--tx-income);
+  }
+
+  .transaction--expense .transaction-amount {
+    color: var(--tx-expense);
+  }
+
+  .transaction--transfer .transaction-amount,
+  .transaction--balance .transaction-amount {
+    color: #343a40;
+  }
+
+  .transaction-currency {
+    color: #6c757d;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .transaction-type {
+    display: block;
+    margin-top: 0.05rem;
+    color: #adb5bd;
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+
+  .empty-state {
+    padding: 3rem 1rem;
+    border: 1px dashed #dee2e6;
+    border-radius: 0.9rem;
+    background: #fff;
+  }
+
+  @media (min-width: 992px) {
+    .stat-value {
+      font-size: 1.12rem;
+    }
+
+    .transaction-row {
+      padding: 0.85rem 1rem;
+    }
+  }
+
+  @media (max-width: 575.98px) {
+    .period-title {
+      font-size: 1rem;
+    }
+
+    .day-header {
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .transaction-row {
+      gap: 0.65rem;
+      padding: 0.75rem 0.85rem;
+    }
+
+    .transaction-icon {
+      width: 36px;
+      height: 36px;
+      font-size: 0.9rem;
+    }
+
+    .transaction-title {
+      flex-wrap: wrap;
+      gap: 0.15rem 0.4rem;
+    }
+
+    .transaction-description {
+      flex-basis: 100%;
+      white-space: normal;
+    }
+
+    .transaction-amount {
+      font-size: 0.95rem;
+    }
+
+    .day-count {
+      display: none;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="transactions-page">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+    <div>
+      <h2 class="mb-1">Transactions</h2>
+      <p class="mb-0 text-muted small">Income, spending, and transfers in one place</p>
+    </div>
+    <a href="{% url 'transaction_add' %}" class="btn btn-primary">
+      <i class="bi bi-plus-lg me-1"></i> Add transaction
+    </a>
+  </div>
+
+  <section class="card summary-card mb-3">
+    <div class="card-body p-3 p-lg-4">
+      <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+        <a href="{{ prev_url }}" class="btn btn-sm btn-outline-secondary period-nav" aria-label="Previous period">
+          <i class="bi bi-chevron-left"></i>
+        </a>
+
+        <div class="text-center min-w-0">
+          <div class="period-title">
+            {% if period == 'year' %}{{ year }}{% else %}{{ month }}/{{ year }}{% endif %}
+          </div>
+          {% if asset %}
+            <div class="period-subtitle text-truncate">
+              <i class="bi bi-wallet2 me-1"></i>{{ asset.name }}
+            </div>
+          {% else %}
+            <div class="period-subtitle">
+              {% if period == 'year' %}Yearly summary{% else %}Monthly summary{% endif %}
+            </div>
+          {% endif %}
+        </div>
+
+        <a href="{{ next_url }}" class="btn btn-sm btn-outline-secondary period-nav" aria-label="Next period">
+          <i class="bi bi-chevron-right"></i>
+        </a>
+      </div>
+
+      <div class="row g-2">
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--income">
+            <span class="stat-label"><i class="bi bi-arrow-down-left"></i> Income</span>
+            <span class="stat-value">+{{ month_income|floatformat:2 }} ₽</span>
           </div>
         </div>
-      {% else %}
-        <h4 class="mb-0">{% if period == 'year' %}{{ year }}{% else %}{{ month }}/{{ year }}{% endif %}</h4>
-      {% endif %}
-      <a href="{{ next_url }}" class="btn btn-sm btn-outline-secondary">Next &rarr;</a>
-    </div>
-    <div class="row text-center mt-3">
-      <div class="col">
-        <small class="text-success">+{{ month_income|floatformat:2 }} ₽</small>
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--expense">
+            <span class="stat-label"><i class="bi bi-arrow-up-right"></i> Expenses</span>
+            <span class="stat-value">−{{ month_expense|floatformat:2 }} ₽</span>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--balance{% if month_balance < 0 %} stat-tile--negative{% endif %}">
+            <span class="stat-label"><i class="bi bi-wallet2"></i> Balance</span>
+            <span class="stat-value">
+              {% if month_balance > 0 %}+{% endif %}{{ month_balance|floatformat:2 }} ₽
+            </span>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="stat-tile stat-tile--count">
+            <span class="stat-label"><i class="bi bi-receipt"></i> Transactions</span>
+            <span class="stat-value">{{ transaction_count }}</span>
+          </div>
+        </div>
       </div>
-      <div class="col">
-        <small class="text-danger">-{{ month_expense|floatformat:2 }} ₽</small>
-      </div>
-      <div class="col">
-        <small class="{% if month_balance >= 0 %}text-success{% else %}text-danger{% endif %}">
-          {{ month_balance|floatformat:2 }} ₽
-        </small>
-      </div>
-    </div>
-    <form method="get" class="row g-2 align-items-end mt-3">
-      <div class="col-6 col-md-4">
-        <label class="form-label small mb-1" for="filterType">Type</label>
-        <select name="type" id="filterType" class="form-select form-select-sm">
-          <option value="">All types</option>
-          {% for value, label in transaction_types %}
-          <option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-6 col-md-4">
-        <label class="form-label small mb-1" for="filterCategory">Category</label>
-        <select name="category" id="filterCategory" class="form-select form-select-sm">
-          <option value="">All categories</option>
-          <optgroup label="Outcome">
-            {% for value, label in waste_categories %}
-            <option value="{{ value }}" {% if selected_category == value %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </optgroup>
-          <optgroup label="Income">
-            {% for value, label in refill_categories %}
-            <option value="{{ value }}" {% if selected_category == value %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </optgroup>
-        </select>
-      </div>
-      <div class="col-12 col-md-4 d-flex gap-2">
-        <button type="submit" class="btn btn-sm btn-primary">Filter</button>
-        <a href="{{ request.path }}" class="btn btn-sm btn-outline-secondary">Reset</a>
-      </div>
-    </form>
-  </div>
-</div>
 
-{% for day, day_data in transactions_by_day.items %}
-<div class="card mb-2">
-  <div class="card-body day-header p-2" id="day-{{ day|date:'Y-m-d' }}" onclick="window.location='{% url 'transaction_add_day' day.year day.month day.day %}'">
-    <div class="d-flex justify-content-between align-items-center">
-      <strong>{{ day|date:"l, M d" }}</strong>
-      <span class="{% if day_data.day_total >= 0 %}text-success{% else %}text-danger{% endif %}">
-        {{ day_data.day_total|floatformat:2 }}
-      </span>
-    </div>
-  </div>
-  {% for t in day_data.transactions %}
-  <div class="card-body border-top py-2">
-    <a href="{% url 'transaction_edit' t.pk %}" class="transaction-link d-flex justify-content-between align-items-center">
-      <div>
-        <span class="badge bg-{% if t.type == 'REFILL' %}success{% elif t.type == 'WASTE' %}danger{% else %}info{% endif %}">
-          {{ t.get_type_display }}
-        </span>
-        {% if t.category %}{{ t.get_category_display }}{% endif %}{% if t.description %}<small class="text-muted">{{ t.description }}</small>{% endif %}
-        <br />
-        <small class="text-muted">
-          {% if t.type == 'TRANSFER' and t.from_asset and t.to_asset %}{{ t.from_asset.name }} &rarr; {{ t.to_asset.name }}{% else %}{% if t.from_asset %}{{ t.from_asset.name }}{% endif %}{% if t.to_asset %}{{ t.to_asset.name }}{% endif %}{% endif %}
-        </small>
+      <div class="filter-block mt-3 pt-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="filter-title"><i class="bi bi-funnel me-1"></i> Filter</span>
+          {% if selected_type or selected_category %}
+            <span class="meta-badge"><i class="bi bi-check2"></i> Active</span>
+          {% endif %}
+        </div>
+
+        <form method="get" class="row g-2 align-items-end">
+          <div class="col-6 col-md-4">
+            <label class="form-label mb-1" for="filterType">Type</label>
+            <select name="type" id="filterType" class="form-select form-select-sm">
+              <option value="">All types</option>
+              {% for value, label in transaction_types %}
+              <option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-6 col-md-4">
+            <label class="form-label mb-1" for="filterCategory">Category</label>
+            <select name="category" id="filterCategory" class="form-select form-select-sm">
+              <option value="">All categories</option>
+              <optgroup label="Expenses">
+                {% for value, label in waste_categories %}
+                <option value="{{ value }}" {% if selected_category == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </optgroup>
+              <optgroup label="Income">
+                {% for value, label in refill_categories %}
+                <option value="{{ value }}" {% if selected_category == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </optgroup>
+            </select>
+          </div>
+          <div class="col-12 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">
+              <i class="bi bi-funnel me-1"></i> Apply
+            </button>
+            <a href="{{ request.path }}" class="btn btn-sm btn-outline-secondary">Reset</a>
+          </div>
+        </form>
       </div>
-      <div class="text-end">
-        <strong class="{% if t.type == 'REFILL' or t.type == 'CHANGING_BALANCE' and t.to_asset %}text-success{% elif t.type == 'WASTE' or t.type == 'CHANGING_BALANCE' and t.from_asset %}text-danger{% endif %}">{{ t.amount|floatformat:2 }}</strong>
-        <small>{% if t.currency == 'RUB' %}₽{% elif t.currency == 'USD' %}${% elif t.currency == 'EUR' %}€{% elif t.currency == 'CNY' %}¥{% else %}{{ t.currency }}{% endif %}</small>
+    </div>
+  </section>
+
+  {% for day, day_data in transactions_by_day.items %}
+  <section class="card day-card mb-3">
+    <a
+      href="{% url 'transaction_add_day' day.year day.month day.day %}"
+      class="day-header"
+      id="day-{{ day|date:'Y-m-d' }}"
+      aria-label="Add transaction on {{ day|date:'l, M j' }}"
+    >
+      <div class="d-flex align-items-center gap-2 min-w-0">
+        <span class="day-date">
+          <span class="day-weekday">{{ day|date:"D" }}</span>
+          <span class="day-day">{{ day|date:"M j" }}</span>
+        </span>
+        <span class="day-count">
+          {{ day_data.transactions|length }} transaction{{ day_data.transactions|length|pluralize }}
+        </span>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <span class="day-total {% if day_data.day_total >= 0 %}text-success{% else %}text-danger{% endif %}">
+          {% if day_data.day_total > 0 %}+{% endif %}{{ day_data.day_total|floatformat:2 }} ₽
+        </span>
+        <span class="day-add" title="Add transaction"><i class="bi bi-plus-lg"></i></span>
       </div>
     </a>
+
+    <div>
+      {% for t in day_data.transactions %}
+      <a href="{% url 'transaction_edit' t.pk %}" class="transaction-row
+        {% if t.type == 'REFILL' %}transaction--income
+        {% elif t.type == 'WASTE' %}transaction--expense
+        {% elif t.type == 'TRANSFER' %}transaction--transfer
+        {% else %}transaction--balance{% endif %}">
+        <span class="transaction-icon">
+          {% if t.type == 'REFILL' %}
+            <i class="bi bi-arrow-down-left"></i>
+          {% elif t.type == 'WASTE' %}
+            <i class="bi bi-arrow-up-right"></i>
+          {% elif t.type == 'TRANSFER' %}
+            <i class="bi bi-arrow-left-right"></i>
+          {% else %}
+            <i class="bi bi-sliders"></i>
+          {% endif %}
+        </span>
+
+        <div class="transaction-main">
+          <div class="transaction-title">
+            <span class="transaction-category">
+              {% if t.category %}{{ t.get_category_display }}{% else %}{{ t.get_type_display }}{% endif %}
+            </span>
+            {% if t.description %}
+              <span class="transaction-description" title="{{ t.description }}">{{ t.description }}</span>
+            {% endif %}
+          </div>
+
+          <div class="transaction-meta">
+            <span class="meta-item transaction-assets">
+              {% if t.type == 'TRANSFER' and t.from_asset and t.to_asset %}
+                {% include 'includes/asset_label.html' with asset=t.from_asset %}
+                <i class="bi bi-arrow-right asset-arrow"></i>
+                {% include 'includes/asset_label.html' with asset=t.to_asset %}
+              {% elif t.from_asset %}
+                <i class="bi bi-box-arrow-up-right"></i>
+                {% include 'includes/asset_label.html' with asset=t.from_asset %}
+              {% elif t.to_asset %}
+                <i class="bi bi-box-arrow-in-down"></i>
+                {% include 'includes/asset_label.html' with asset=t.to_asset %}
+              {% else %}
+                <span class="text-muted">No asset</span>
+              {% endif %}
+            </span>
+
+            {% if t.commission_rate and t.commission_amount %}
+              <span class="meta-item" title="Commission">
+                <i class="bi bi-percent"></i>
+                Fee {{ t.commission_amount|floatformat:2 }} {{ t.currency|currency_symbol }}{% if t.commission_type == 'PERCENT' %} ({{ t.commission_rate|floatformat:2 }}%){% endif %}
+              </span>
+            {% endif %}
+
+            {% if t.exclude_from_stats %}
+              <span class="meta-badge" title="Excluded from statistics">
+                <i class="bi bi-eye-slash"></i> Not in stats
+              </span>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="transaction-side">
+          <span class="transaction-amount">
+            {% if t.type == 'REFILL' %}+{% elif t.type == 'WASTE' %}−{% elif t.type == 'CHANGING_BALANCE' and t.to_asset %}+{% elif t.type == 'CHANGING_BALANCE' and t.from_asset %}−{% endif %}{{ t.amount|floatformat:2 }}
+            <span class="transaction-currency">{{ t.currency|currency_symbol }}</span>
+          </span>
+          <span class="transaction-type">{{ t.get_type_display }}</span>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% empty %}
+  <div class="empty-state text-center">
+    <div class="mb-2 text-muted" style="font-size: 2rem;"><i class="bi bi-receipt-cutoff"></i></div>
+    <h5 class="mb-1">No transactions for this period</h5>
+    <p class="text-muted mb-3">
+      {% if selected_type or selected_category %}
+        Nothing matches the selected filters.
+      {% else %}
+        Add your first transaction to start tracking your money.
+      {% endif %}
+    </p>
+    <div class="d-flex justify-content-center gap-2">
+      {% if selected_type or selected_category %}
+        <a href="{{ request.path }}" class="btn btn-outline-secondary">Reset filters</a>
+      {% endif %}
+      <a href="{% url 'transaction_add' %}" class="btn btn-primary">
+        <i class="bi bi-plus-lg me-1"></i> Add transaction
+      </a>
+    </div>
   </div>
   {% endfor %}
 </div>
-{% empty %}
-<div class="text-center text-muted py-5">
-  <p>No transactions this month</p>
-  <a href="{% url 'transaction_add' %}" class="btn btn-primary">Add your first transaction</a>
-</div>
-{% endfor %}
 {% endblock %}

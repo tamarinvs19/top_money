@@ -1,0 +1,24 @@
+{% load finance_extras %}
+{% if asset %}
+<span class="asset-label" title="{{ asset.name }} · {{ asset.get_type_display }}">
+  {% if asset.bank and asset.bank.image_url %}
+    <img
+      src="{{ asset.bank.image_url }}"
+      alt="{{ asset.bank.name }}"
+      class="asset-logo bank-logo"
+    />
+  {% elif asset.provider and asset.provider.image_url %}
+    <img
+      src="{{ asset.provider.image_url }}"
+      alt="{{ asset.provider.name }}"
+      class="asset-logo asset-logo--provider"
+    />
+  {% elif asset.bank %}
+    <span class="asset-logo asset-logo--placeholder"><i class="bi bi-bank"></i></span>
+  {% else %}
+    <span class="asset-logo asset-logo--placeholder"><i class="bi bi-wallet2"></i></span>
+  {% endif %}
+  <span class="asset-type">{{ asset.type|asset_type_short }}</span>
+  <span class="asset-name">{{ asset.name }}</span>
+</span>
+{% endif %}
