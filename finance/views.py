@@ -1,6 +1,7 @@
 from django.utils import timezone
 from django.utils.timezone import make_aware
 import calendar
+import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 from math import ceil, log
@@ -2187,9 +2188,18 @@ def shopping_plans(request):
         ShoppingPlan.accessible_to(request.user)
         .select_related('user')
         .annotate(
-            total_items=models.Count('items'),
-            done_items=models.Count('items', filter=models.Q(items__is_done=True)),
-            next_deadline=models.Min('items__deadline', filter=models.Q(items__is_done=False)),
+            total_items=models.Count(
+                'items',
+                filter=models.Q(items__is_archived=False),
+            ),
+            done_items=models.Count(
+                'items',
+                filter=models.Q(items__is_archived=False, items__is_done=True),
+            ),
+            next_deadline=models.Min(
+                'items__deadline',
+                filter=models.Q(items__is_archived=False, items__is_done=False),
+            ),
         )
     )
     return render(request, 'shopping_plans.html', {'plans': plans})
@@ -2215,14 +2225,16 @@ def shopping_plan_detail(request, pk):
         ShoppingPlan.accessible_to(request.user).select_related('user'),
         pk=pk,
     )
-    items = plan.items.all()
+    items = plan.items.filter(is_archived=False)
     total_items = items.count()
     done_items = items.filter(is_done=True).count()
+    archived_items = plan.items.filter(is_archived=True).count()
     return render(request, 'shopping_plan_detail.html', {
         'plan': plan,
         'items': items,
         'total_items': total_items,
         'done_items': done_items,
+        'archived_items': archived_items,
         'is_owner': plan.user_id == request.user.id,
     })
 
@@ -2253,6 +2265,19 @@ def shopping_plan_delete(request, pk):
     })
 
 
+def shopping_item_template_data(item):
+    return {
+        'id': str(item.pk),
+        'name': item.name,
+        'description': item.description,
+        'quantity': str(item.quantity),
+        'unit': item.unit,
+        'unit_label': item.get_unit_display(),
+        'deadline': timezone.localtime(item.deadline).strftime('%Y-%m-%dT%H:%M'),
+        'photo_url': item.photo.url if item.photo else '',
+    }
+
+
 @login_required
 def shopping_item_add(request, plan_pk):
     plan = get_object_or_404(ShoppingPlan.accessible_to(request.user), pk=plan_pk)
@@ -2261,11 +2286,36 @@ def shopping_item_add(request, plan_pk):
         if form.is_valid():
             item = form.save(commit=False)
             item.plan = plan
+            source_item = None
+            source_item_id = request.POST.get('source_item_id')
+            if source_item_id:
+                try:
+                    source_pk = uuid.UUID(source_item_id)
+                except (TypeError, ValueError):
+                    source_pk = None
+                if source_pk is not None:
+                    source_item = plan.items.filter(
+                        pk=source_pk,
+                        is_archived=True,
+                    ).first()
+            if source_item and source_item.photo and not request.FILES.get('photo'):
+                item.photo = source_item.photo
             item.save()
             return redirect('shopping_plan_detail', pk=plan.pk)
     else:
         form = ShoppingItemForm()
-    return render(request, 'shopping_item_form.html', {'form': form, 'plan': plan})
+
+    archived_items = list(
+        plan.items.filter(is_archived=True).order_by('-updated_at')
+    )
+    return render(request, 'shopping_item_form.html', {
+        'form': form,
+        'plan': plan,
+        'archived_items': archived_items,
+        'archived_templates': [
+            shopping_item_template_data(item) for item in archived_items
+        ],
+    })
 
 
 @login_required
@@ -2306,3 +2356,40 @@ def shopping_item_toggle(request, pk):
     item.is_done = not item.is_done
     item.save(update_fields=['is_done', 'updated_at'])
     return redirect('shopping_plan_detail', pk=item.plan_id)
+
+
+@login_required
+@require_POST
+def shopping_plan_archive_bought(request, pk):
+    plan = get_object_or_404(ShoppingPlan.accessible_to(request.user), pk=pk)
+    plan.items.filter(is_done=True, is_archived=False).update(
+        is_archived=True,
+        updated_at=timezone.now(),
+    )
+    return redirect('shopping_plan_detail', pk=plan.pk)
+
+
+@login_required
+def shopping_item_suggestions(request, plan_pk):
+    plan = get_object_or_404(ShoppingPlan.accessible_to(request.user), pk=plan_pk)
+    query = request.GET.get('q', '').strip()
+    if len(query) < 2:
+        return JsonResponse({'items': []})
+
+    archived_items = (
+        plan.items.filter(is_archived=True, name__icontains=query)
+        .order_by('-updated_at')[:30]
+    )
+
+    suggestions = []
+    seen_names = set()
+    for item in archived_items:
+        key = item.name.strip().casefold()
+        if not key or key in seen_names:
+            continue
+        seen_names.add(key)
+        suggestions.append(shopping_item_template_data(item))
+        if len(suggestions) >= 8:
+            break
+
+    return JsonResponse({'items': suggestions})

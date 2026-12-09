@@ -63,6 +63,7 @@ class ShoppingItemForm(forms.ModelForm):
                 'class': 'form-control',
                 'placeholder': 'For example, Milk',
                 'autofocus': True,
+                'autocomplete': 'off',
             }),
             'description': forms.Textarea(attrs={
                 'class': 'form-control',

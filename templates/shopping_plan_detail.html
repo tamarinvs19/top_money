@@ -45,10 +45,26 @@
   </div>
 </div>
 
-<div class="d-flex justify-content-between align-items-center mb-2">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
   <h5 class="mb-0">Products</h5>
-  <a href="{% url 'shopping_item_add' plan.pk %}" class="btn btn-primary btn-sm">+ Add Product</a>
+  <div class="d-flex flex-wrap gap-2">
+    <form method="post" action="{% url 'shopping_plan_archive_bought' plan.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-secondary btn-sm"
+              title="Archive all bought products and hide them from this plan"
+              {% if not done_items %}disabled{% endif %}>
+        <i class="bi bi-archive me-1"></i>
+        Archive bought{% if done_items %} ({{ done_items }}){% endif %}
+      </button>
+    </form>
+    <a href="{% url 'shopping_item_add' plan.pk %}" class="btn btn-primary btn-sm">+ Add Product</a>
+  </div>
 </div>
+{% if archived_items %}
+<div class="mb-2 text-muted small">
+  <i class="bi bi-archive me-1"></i>{{ archived_items }} archived item{{ archived_items|pluralize }} available as templates for new products.
+</div>
+{% endif %}
 
 <div class="card">
   <div class="list-group list-group-flush">

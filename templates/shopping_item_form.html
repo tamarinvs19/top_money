@@ -13,7 +13,31 @@
           <div class="alert alert-danger">{{ form.non_field_errors }}</div>
           {% endif %}
           {% for field in form %}
-            {% if field.name == 'quantity' %}
+            {% if field.name == 'name' %}
+            <div class="mb-3 position-relative">
+              <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if not item %}
+              <div class="form-text">Start typing to reuse an archived product from this plan.</div>
+              <div id="itemSuggestions" class="list-group position-absolute w-100 shadow-sm d-none"
+                   style="z-index: 1050; max-height: 280px; overflow-y: auto;"></div>
+              <input type="hidden" name="source_item_id" id="sourceItemId" value="">
+              <button type="button" class="btn btn-sm btn-outline-secondary mt-2"
+                      data-bs-toggle="modal" data-bs-target="#archivePickerModal"
+                      {% if not archived_items %}disabled{% endif %}>
+                <i class="bi bi-archive me-1"></i>
+                Choose from archive
+                {% if archived_items %}<span class="badge text-bg-light ms-1">{{ archived_items|length }}</span>{% endif %}
+              </button>
+              {% endif %}
+              {% if field.help_text %}
+              <div class="form-text">{{ field.help_text }}</div>
+              {% endif %}
+              {% for error in field.errors %}
+              <div class="invalid-feedback d-block">{{ error }}</div>
+              {% endfor %}
+            </div>
+            {% elif field.name == 'quantity' %}
             <div class="mb-3">
               <label class="form-label">Quantity and unit</label>
               <div class="row g-2">
@@ -96,6 +120,53 @@
   </div>
 </div>
 
+{% if not item and archived_items %}
+<div class="modal fade" id="archivePickerModal" tabindex="-1" aria-labelledby="archivePickerModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title" id="archivePickerModalLabel">Choose from archive</h5>
+          <div class="small text-muted">Select an archived product to fill the form.</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <input type="search" id="archivePickerSearch" class="form-control"
+               placeholder="Filter archived products" autocomplete="off"
+               style="position: sticky; top: 0; z-index: 1;">
+        <div class="list-group list-group-flush mt-2" id="archivePickerList">
+          {% for archived_item in archived_items %}
+          <button type="button" class="list-group-item list-group-item-action archive-pick-item"
+                  data-item-id="{{ archived_item.pk }}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <div class="min-w-0">
+                <div class="fw-semibold">{{ archived_item.name }}</div>
+                {% if archived_item.description %}
+                <div class="small text-muted text-truncate">{{ archived_item.description }}</div>
+                {% endif %}
+              </div>
+              <div class="text-end flex-shrink-0">
+                <span class="badge bg-secondary">{{ archived_item.quantity|floatformat:'-2' }} {{ archived_item.get_unit_display }}</span>
+                <div class="small text-muted mt-1">{{ archived_item.deadline|date:"M d, Y" }}</div>
+              </div>
+            </div>
+          </button>
+          {% endfor %}
+        </div>
+        <div id="archivePickerEmpty" class="text-muted small text-center py-3 d-none">
+          Nothing found.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      </div>
+    </div>
+  </div>
+</div>
+{{ archived_templates|json_script:"archive-templates-data" }}
+{% endif %}
+
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   const deadlineInput = document.getElementById('id_deadline');
@@ -128,4 +199,193 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 });
 </script>
+{% if not item %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const nameInput = document.getElementById('id_name');
+  const suggestionsBox = document.getElementById('itemSuggestions');
+  if (!nameInput || !suggestionsBox) return;
+
+  const sourceItemId = document.getElementById('sourceItemId');
+  const descriptionInput = document.getElementById('id_description');
+  const quantityInput = document.getElementById('id_quantity');
+  const unitSelect = document.getElementById('id_unit');
+  const deadlineInput = document.getElementById('id_deadline');
+  const photoInput = document.getElementById('id_photo');
+  const photoPreview = document.getElementById('photoPreview');
+  const suggestionsUrl = "{% url 'shopping_item_suggestions' plan.pk %}";
+
+  let debounceTimer = null;
+  let requestController = null;
+
+  function hideSuggestions() {
+    suggestionsBox.classList.add('d-none');
+    suggestionsBox.replaceChildren();
+  }
+
+  function applyTemplate(item) {
+    nameInput.value = item.name;
+    if (descriptionInput) descriptionInput.value = item.description || '';
+    if (quantityInput) quantityInput.value = item.quantity;
+    if (unitSelect) unitSelect.value = item.unit;
+    if (deadlineInput && item.deadline) deadlineInput.value = item.deadline;
+    if (sourceItemId) sourceItemId.value = item.id;
+
+    if (photoPreview) {
+      const hasNewFile = photoInput && photoInput.files && photoInput.files.length;
+      if (item.photo_url && !hasNewFile) {
+        photoPreview.src = item.photo_url;
+        photoPreview.classList.remove('d-none');
+      } else if (!hasNewFile) {
+        photoPreview.classList.add('d-none');
+        photoPreview.removeAttribute('src');
+      }
+    }
+
+    hideSuggestions();
+    nameInput.focus();
+  }
+
+  function renderSuggestions(items) {
+    suggestionsBox.replaceChildren();
+    if (!items.length) {
+      suggestionsBox.classList.add('d-none');
+      return;
+    }
+
+    items.forEach(function (item) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'list-group-item list-group-item-action py-2';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'd-flex justify-content-between align-items-center gap-2';
+
+      const title = document.createElement('span');
+      title.className = 'fw-semibold';
+      title.textContent = item.name;
+
+      const quantity = document.createElement('span');
+      quantity.className = 'badge bg-secondary';
+      quantity.textContent = item.quantity + ' ' + item.unit_label;
+
+      titleRow.appendChild(title);
+      titleRow.appendChild(quantity);
+      button.appendChild(titleRow);
+
+      if (item.description) {
+        const description = document.createElement('div');
+        description.className = 'small text-muted mt-1';
+        description.textContent = item.description;
+        button.appendChild(description);
+      }
+
+      button.addEventListener('click', function (event) {
+        event.preventDefault();
+        applyTemplate(item);
+      });
+
+      suggestionsBox.appendChild(button);
+    });
+
+    suggestionsBox.classList.remove('d-none');
+  }
+
+  async function loadSuggestions(query) {
+    if (requestController) requestController.abort();
+    requestController = new AbortController();
+
+    try {
+      const response = await fetch(
+        suggestionsUrl + '?q=' + encodeURIComponent(query),
+        { signal: requestController.signal, headers: { 'X-Requested-With': 'XMLHttpRequest' } }
+      );
+      if (!response.ok) return;
+      const data = await response.json();
+      renderSuggestions(data.items || []);
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        hideSuggestions();
+      }
+    }
+  }
+
+  nameInput.addEventListener('input', function () {
+    const query = this.value.trim();
+    clearTimeout(debounceTimer);
+    if (query.length < 2) {
+      hideSuggestions();
+      return;
+    }
+    debounceTimer = setTimeout(function () {
+      loadSuggestions(query);
+    }, 200);
+  });
+
+  nameInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      hideSuggestions();
+    }
+  });
+
+  document.addEventListener('click', function (event) {
+    if (event.target !== nameInput && !suggestionsBox.contains(event.target)) {
+      hideSuggestions();
+    }
+  });
+
+  const archiveModalElement = document.getElementById('archivePickerModal');
+  const archiveDataElement = document.getElementById('archive-templates-data');
+  const archiveTemplates = archiveDataElement
+    ? JSON.parse(archiveDataElement.textContent)
+    : [];
+  const archiveTemplatesById = new Map(
+    archiveTemplates.map(function (item) { return [item.id, item]; })
+  );
+  const archivePickButtons = Array.from(
+    document.querySelectorAll('.archive-pick-item')
+  );
+  const archiveSearch = document.getElementById('archivePickerSearch');
+  const archiveEmpty = document.getElementById('archivePickerEmpty');
+
+  archivePickButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      const item = archiveTemplatesById.get(button.dataset.itemId);
+      if (!item) return;
+      applyTemplate(item);
+      if (archiveModalElement && window.bootstrap) {
+        bootstrap.Modal.getOrCreateInstance(archiveModalElement).hide();
+      }
+    });
+  });
+
+  function filterArchive() {
+    const query = archiveSearch ? archiveSearch.value.trim().toLowerCase() : '';
+    let visibleCount = 0;
+    archivePickButtons.forEach(function (button) {
+      const matches = !query || button.textContent.toLowerCase().includes(query);
+      button.classList.toggle('d-none', !matches);
+      if (matches) visibleCount += 1;
+    });
+    if (archiveEmpty) {
+      archiveEmpty.classList.toggle('d-none', visibleCount > 0);
+    }
+  }
+
+  if (archiveSearch) {
+    archiveSearch.addEventListener('input', filterArchive);
+  }
+
+  if (archiveModalElement) {
+    archiveModalElement.addEventListener('shown.bs.modal', function () {
+      if (archiveSearch) {
+        archiveSearch.value = '';
+        filterArchive();
+        archiveSearch.focus();
+      }
+    });
+  }
+});
+</script>
+{% endif %}
 {% endblock %}

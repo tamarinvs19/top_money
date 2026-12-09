@@ -663,11 +663,11 @@ class ShoppingPlan(models.Model):
 
     @property
     def item_count(self):
-        return self.items.count()
+        return self.items.filter(is_archived=False).count()
 
     @property
     def completed_count(self):
-        return self.items.filter(is_done=True).count()
+        return self.items.filter(is_archived=False, is_done=True).count()
 
     @classmethod
     def accessible_to(cls, user):
@@ -693,6 +693,7 @@ class ShoppingItem(models.Model):
     deadline = models.DateTimeField()
     photo = models.ImageField(upload_to='shopping_items/', blank=True, null=True)
     is_done = models.BooleanField(default=False)
+    is_archived = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

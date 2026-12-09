@@ -294,6 +294,132 @@ class ShoppingPlanViewsTest(TestCase):
         response = self.client.get(reverse('shopping_item_toggle', args=[self.item.pk]))
         self.assertEqual(response.status_code, 405)
 
+    def test_archive_bought_items_hides_them_from_plan(self):
+        bought = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            is_done=True,
+            deadline=self.deadline,
+        )
+
+        response = self.client.post(
+            reverse('shopping_plan_archive_bought', args=[self.plan.pk])
+        )
+
+        self.assertRedirects(response, reverse('shopping_plan_detail', args=[self.plan.pk]))
+        bought.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertTrue(bought.is_archived)
+        self.assertFalse(self.item.is_archived)
+
+        response = self.client.get(reverse('shopping_plan_detail', args=[self.plan.pk]))
+        self.assertNotContains(response, 'Bread')
+        self.assertContains(response, 'Milk')
+        self.assertContains(response, '0 of 1 bought')
+
+    def test_archive_bought_requires_post(self):
+        response = self.client.get(
+            reverse('shopping_plan_archive_bought', args=[self.plan.pk])
+        )
+        self.assertEqual(response.status_code, 405)
+
+    def test_other_user_cannot_archive_plan_items(self):
+        response = self.client.post(
+            reverse('shopping_plan_archive_bought', args=[self.other_plan.pk])
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_item_suggestions_return_archived_plan_items(self):
+        archived = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            description='Whole grain',
+            quantity=Decimal('2'),
+            unit=ShoppingUnit.PACK,
+            is_done=True,
+            is_archived=True,
+            deadline=self.deadline,
+        )
+        ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread crumbs',
+            deadline=self.deadline,
+        )
+        ShoppingItem.objects.create(
+            plan=self.other_plan,
+            name='Bread from another plan',
+            is_archived=True,
+            deadline=self.deadline,
+        )
+
+        response = self.client.get(
+            reverse('shopping_item_suggestions', args=[self.plan.pk]),
+            {'q': 'bre'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        items = response.json()['items']
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]['id'], str(archived.pk))
+        self.assertEqual(items[0]['name'], 'Bread')
+        self.assertEqual(items[0]['description'], 'Whole grain')
+        self.assertEqual(items[0]['quantity'], '2.00')
+        self.assertEqual(items[0]['unit'], ShoppingUnit.PACK)
+        self.assertTrue(items[0]['deadline'])
+
+    def test_item_suggestions_require_two_characters(self):
+        ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            is_archived=True,
+            deadline=self.deadline,
+        )
+
+        response = self.client.get(
+            reverse('shopping_item_suggestions', args=[self.plan.pk]),
+            {'q': 'b'},
+        )
+
+        self.assertEqual(response.json()['items'], [])
+
+    def test_item_suggestions_are_scoped_to_plan(self):
+        response = self.client.get(
+            reverse('shopping_item_suggestions', args=[self.other_plan.pk]),
+            {'q': 'bread'},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_item_form_has_history_suggestions(self):
+        response = self.client.get(reverse('shopping_item_add', args=[self.plan.pk]))
+
+        self.assertContains(response, 'id="itemSuggestions"')
+        self.assertContains(response, 'name="source_item_id"')
+        self.assertContains(
+            response,
+            reverse('shopping_item_suggestions', args=[self.plan.pk]),
+        )
+
+    def test_item_form_has_archive_picker(self):
+        archived = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Bread',
+            description='Whole grain',
+            quantity=Decimal('2'),
+            unit=ShoppingUnit.PACK,
+            is_done=True,
+            is_archived=True,
+            deadline=self.deadline,
+        )
+
+        response = self.client.get(reverse('shopping_item_add', args=[self.plan.pk]))
+
+        self.assertEqual(list(response.context['archived_items']), [archived])
+        self.assertContains(response, 'id="archivePickerModal"')
+        self.assertContains(response, 'Choose from archive')
+        self.assertContains(response, 'archive-pick-item')
+        self.assertContains(response, 'id="archive-templates-data"')
+        self.assertContains(response, 'Whole grain')
+
     def test_other_user_cannot_access_plan(self):
         detail_url = reverse('shopping_plan_detail', args=[self.other_plan.pk])
         edit_url = reverse('shopping_plan_edit', args=[self.other_plan.pk])
@@ -371,6 +497,25 @@ class ShoppingPhotoTest(TestCase):
         self.assertEqual(response.status_code, 302)
         item = ShoppingItem.objects.get(name='Milk')
         self.assertFalse(item.photo)
+
+    def test_item_from_archived_template_copies_photo(self):
+        archived = ShoppingItem.objects.create(
+            plan=self.plan,
+            name='Milk',
+            is_archived=True,
+            is_done=True,
+            deadline=self.deadline,
+            photo=SimpleUploadedFile('milk.png', self.PNG_BYTES, content_type='image/png'),
+        )
+
+        response = self.client.post(
+            reverse('shopping_item_add', args=[self.plan.pk]),
+            self.item_data(name='Milk again', source_item_id=str(archived.pk)),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        item = ShoppingItem.objects.get(name='Milk again')
+        self.assertEqual(item.photo.name, archived.photo.name)
 
     def test_invalid_photo_is_rejected(self):
         upload = SimpleUploadedFile('notes.txt', b'not an image', content_type='text/plain')

@@ -1,5 +1,6 @@
 from django.test import TestCase
 from django.contrib.auth.models import User
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.timezone import make_aware
 from decimal import Decimal
@@ -2491,6 +2492,52 @@ class InvitationCodeModelTest(TestCase):
         code.used_by = User.objects.create_user(username='used', password='pass')
         code.save()
         self.assertIn('used', str(code))
+
+
+class InvitationCodeAdminTest(TestCase):
+    def setUp(self):
+        self.admin_user = User.objects.create_superuser(
+            username='admin',
+            email='admin@example.com',
+            password='adminpass123',
+        )
+        self.client.force_login(self.admin_user)
+
+    def test_changelist_shows_generate_button(self):
+        response = self.client.get(reverse('admin:finance_invitationcode_changelist'))
+
+        self.assertContains(response, 'Generate invitation code')
+        self.assertContains(response, reverse('admin:finance_invitationcode_generate'))
+
+    def test_changelist_shows_signup_link_with_code(self):
+        code = InvitationCode.generate_code(self.admin_user)
+
+        response = self.client.get(reverse('admin:finance_invitationcode_changelist'))
+
+        expected_link = f'{reverse("signup")}?invitation_code={code.code}'
+        self.assertContains(response, expected_link)
+        self.assertContains(response, 'Open signup')
+
+    def test_change_page_shows_signup_link_with_code(self):
+        code = InvitationCode.generate_code(self.admin_user)
+
+        response = self.client.get(
+            reverse('admin:finance_invitationcode_change', args=[code.pk])
+        )
+
+        expected_link = f'{reverse("signup")}?invitation_code={code.code}'
+        self.assertContains(response, expected_link)
+
+    def test_generate_button_creates_code(self):
+        response = self.client.get(reverse('admin:finance_invitationcode_generate'))
+
+        self.assertRedirects(
+            response,
+            reverse('admin:finance_invitationcode_changelist'),
+        )
+        code = InvitationCode.objects.get()
+        self.assertEqual(code.created_by, self.admin_user)
+        self.assertFalse(code.is_used)
 
 
 class InvitationCodeSignupTest(TestCase):
