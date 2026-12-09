@@ -1,50 +1,67 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load finance_extras %}
 {% block title %}{{ provider.name }} - Finance Manager{% endblock %}
-{% block content %}
-<div class="d-flex align-items-center mb-4">
-  {% if provider.image_url %}
-  <img src="{{ provider.image_url }}" alt="{{ provider.name }}" style="width: 50px; height: 50px; object-fit: contain; margin-right: 15px;">
-  {% else %}
-  <div style="width: 50px; height: 50px; background: #f0f0f0; border-radius: 8px; display: flex; align-items: center; justify-content: center; margin-right: 15px;">
-    <i class="bi bi-wallet2" style="font-size: 24px;"></i>
-  </div>
-  {% endif %}
-  <div>
-    <h2 class="mb-0">{{ provider.name }}</h2>
-    <a href="{% url 'provider_edit' provider.pk %}" class="text-decoration-none small">Edit provider</a>
-  </div>
-</div>
 
-<h4>E-Wallets</h4>
-<div class="card mb-3">
-  <div class="card-body p-0">
-    {% for asset in assets %}
-    <div class="card-body border-bottom d-flex justify-content-between align-items-center">
-      <a href="{% url 'transactions_asset' asset.pk %}" class="transaction-link d-flex justify-content-between align-items-center" style="width: 100%">
-        <div>
-          <strong>{{ asset.name }}</strong>
-          <small class="text-muted d-block">{{ asset.get_type_display }}</small>
-        </div>
-        <div class="d-flex align-items-center gap-2">
-          <a href="{% url 'asset_edit' asset.pk %}" class="text-decoration-none" style="margin-right: 0.5rem;">
-            <i class="bi bi-pencil"></i>
-          </a>
-          <strong class="{% if asset.balance >= 0 %}text-dark{% else %}text-danger{% endif %}">
-            {{ asset.balance|floatformat:2 }}
-          </strong>
-          <small class="text-muted">{% if asset.currency == 'RUB' %}₽{% elif asset.currency == 'USD' %}${% elif asset.currency == 'EUR' %}€{% elif asset.currency == 'CNY' %}¥{% else %}{{ asset.currency }}{% endif %}</small>
-        </div>
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/finance-ui.css' %}" />
+{% endblock %}
+
+{% block content %}
+<div class="finance-page">
+  <div class="page-heading">
+    <div class="d-flex align-items-center gap-3">
+      {% if provider.image_url %}
+      <img src="{{ provider.image_url }}" alt="{{ provider.name }}" style="width: 56px; height: 56px; object-fit: contain; border-radius: 10px;" />
+      {% else %}
+      <div class="asset-row-logo" style="width: 56px; height: 56px;">
+        <i class="bi bi-wallet2"></i>
+      </div>
+      {% endif %}
+      <div>
+        <h2>{{ provider.name }}</h2>
+        <p class="page-subtitle">{{ asset_count }} e-wallet{{ asset_count|pluralize }}</p>
+      </div>
+    </div>
+    <div class="page-heading-actions">
+      <a href="{% url 'provider_edit' provider.pk %}" class="btn btn-outline-secondary"><i class="bi bi-pencil"></i> Edit provider</a>
+    </div>
+  </div>
+
+  <div class="asset-ledger mb-4">
+    <div class="asset-ledger-header">
+      <div>
+        <h5 class="asset-ledger-title">E-Wallets</h5>
+        <div class="asset-ledger-meta">{{ asset_count }} wallet{{ asset_count|pluralize }} in this provider</div>
+      </div>
+      <a href="{% url 'asset_add' %}?provider={{ provider.pk }}&type=E_WALLET" class="btn btn-sm btn-primary">
+        <i class="bi bi-plus-lg"></i> Add e-wallet
       </a>
     </div>
-    {% empty %}
-    <div class="card-body text-center text-muted">
-      <p>No e-wallets in this provider</p>
-      <a href="{% url 'asset_add' %}" class="btn btn-primary">Add e-wallet</a>
-    </div>
-    {% endfor %}
-  </div>
-</div>
 
-<a href="{% url 'banks' %}" class="btn btn-outline-secondary">Back to banks</a>
+    {% if asset_totals_by_currency %}
+    <div class="asset-totals">
+      {% for currency, total in asset_totals_by_currency.items %}
+      <span class="asset-total">
+        <span class="asset-total-currency">{{ currency }}</span>
+        <span class="asset-total-amount {% if total < 0 %}asset-total-amount--negative{% endif %}">{{ total|floatformat:2 }} {{ currency|currency_symbol }}</span>
+      </span>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="asset-ledger-body">
+      {% for asset in assets %}
+      {% include 'includes/asset_row.html' with asset=asset show_provider=False %}
+      {% empty %}
+      <div class="asset-empty">
+        <p class="mb-2">No e-wallets in this provider yet.</p>
+        <a href="{% url 'asset_add' %}?provider={{ provider.pk }}&type=E_WALLET" class="btn btn-sm btn-primary">Add the first e-wallet</a>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <a href="{% url 'banks' %}" class="btn btn-outline-secondary">Back to banks</a>
+</div>
 {% endblock %}

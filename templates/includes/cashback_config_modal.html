@@ -1,0 +1,86 @@
+{% load static %}
+{% load finance_extras %}
+<div class="modal fade" id="{{ month_key }}ConfigModal" tabindex="-1" aria-labelledby="{{ month_key }}ConfigModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="{{ month_key }}ConfigModalLabel">Configure categories for {{ year }}-{{ month|stringformat:"02d" }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body">
+        <form id="{{ month_key }}ConfigForm" class="cashback-config-form" method="post"
+              action="{% url 'bank_save_categories' bank.pk year month %}"
+              data-add-category-url="{% url 'bank_add_new_category' bank.pk %}">
+          {% csrf_token %}
+
+          <div class="card mb-3 border-primary">
+            <div class="card-header bg-primary text-white">
+              <i class="bi bi-plus-circle"></i> Add new category
+            </div>
+            <div class="card-body">
+              <div class="input-group">
+                <input type="text" id="{{ month_key }}NewCategoryName" class="form-control" placeholder="Enter new category name" />
+                <button type="button" class="btn btn-success cashback-add-category"
+                        data-form-id="{{ month_key }}ConfigForm"
+                        data-input-id="{{ month_key }}NewCategoryName">
+                  <i class="bi bi-plus"></i> Add
+                </button>
+              </div>
+              <div class="form-text">The category is created globally and becomes available for this and other banks.</div>
+            </div>
+          </div>
+
+          <div class="category-list">
+            {% for cat in all_cashback_categories %}
+            <div class="category-row">
+              <input type="checkbox" name="category_ids[]" value="{{ cat.pk }}"
+                     class="form-check-input category-checkbox"
+                     id="{{ month_key }}_cat_{{ cat.pk }}"
+                     {% if cat.pk in month_category_ids %}checked{% endif %} />
+
+              <div class="category-row-body">
+                {% if cat.image %}
+                <img src="{% static cat.image %}" alt="" class="cashback-category-icon" />
+                {% else %}
+                <span class="cashback-category-icon cashback-category-icon--fallback"><i class="bi bi-tag"></i></span>
+                {% endif %}
+                <label class="category-row-name mb-0" for="{{ month_key }}_cat_{{ cat.pk }}">{{ cat.name }}</label>
+              </div>
+
+              <div class="category-row-values">
+                <div class="input-group input-group-sm category-row-percent">
+                  <input type="number" name="percent_{{ cat.pk }}"
+                         class="form-control text-end percent-input"
+                         step="0.1" min="0" max="100"
+                         value="{% if cat.pk in month_category_values %}{{ month_category_values|get_item:cat.pk|get_item:'percent'|floatformat:1 }}{% else %}1.0{% endif %}"
+                         title="Cashback percentage"
+                         aria-label="Cashback percentage for {{ cat.name }}"
+                         {% if cat.pk not in month_category_ids %}disabled{% endif %} />
+                  <span class="input-group-text">%</span>
+                </div>
+                <input type="number" name="limit_{{ cat.pk }}"
+                       class="form-control form-control-sm text-end limit-input category-row-limit"
+                       step="1" min="0" placeholder="Limit"
+                       value="{% if cat.pk in month_category_values and month_category_values|get_item:cat.pk|get_item:'limit' %}{{ month_category_values|get_item:cat.pk|get_item:'limit' }}{% endif %}"
+                       title="Monthly limit (optional)"
+                       aria-label="Monthly limit for {{ cat.name }}"
+                       {% if cat.pk not in month_category_ids %}disabled{% endif %} />
+              </div>
+            </div>
+            {% empty %}
+            <p class="text-muted mb-0">No cashback categories exist yet. Add one above.</p>
+            {% endfor %}
+          </div>
+        </form>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary cashback-save-config" data-form-id="{{ month_key }}ConfigForm">
+          <i class="bi bi-save"></i> Save categories
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

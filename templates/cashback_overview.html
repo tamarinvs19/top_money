@@ -1,181 +1,262 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load finance_extras %}
 {% block title %}Cashback Overview - Finance Manager{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/finance-ui.css' %}" />
+{% endblock %}
+
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h2>Cashback Overview</h2>
-  <div>
-    <a href="{% url 'cashback_categories_list' %}" class="btn btn-outline-primary me-2">Manage Categories</a>
-    <a href="{% url 'banks' %}" class="btn btn-outline-secondary">Back to banks</a>
+<div class="finance-page">
+  <div class="page-heading">
+    <div>
+      <h2>Cashback Overview</h2>
+      <p class="page-subtitle">Selected categories, percentages, and limits for every bank.</p>
+    </div>
+    <div class="page-heading-actions">
+      <a href="{% url 'cashback_categories_list' %}" class="btn btn-outline-primary">Manage Categories</a>
+      <a href="{% url 'banks' %}" class="btn btn-outline-secondary">Back to banks</a>
+    </div>
   </div>
-</div>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <a href="{% url 'cashback_overview_month' prev_year prev_month %}" class="btn btn-outline-secondary">&larr; {{ prev_year }}-{{ prev_month|stringformat:"02d" }}</a>
-  <h4>{{ year }}-{{ month|stringformat:"02d" }}</h4>
-  <a href="{% url 'cashback_overview_month' next_year next_month %}" class="btn btn-outline-secondary">{{ next_year }}-{{ next_month|stringformat:"02d" }} &rarr;</a>
-</div>
-
-<!-- View toggle -->
-<div class="mb-3">
-  <div class="btn-group" role="group" aria-label="View mode">
-    <button type="button" class="btn btn-outline-primary active" id="showSelectedBtn">
-      <i class="bi bi-check-circle"></i> Show Selected
-    </button>
-    <button type="button" class="btn btn-outline-primary" id="showAllBtn">
-      <i class="bi bi-list-ul"></i> Show All
-    </button>
-  </div>
-</div>
-
-{% if banks_with_cashback %}
-<div class="row" id="banksContainer">
-  {% for item in banks_with_cashback %}
-  <div class="col-md-6 mb-3">
-    <div class="card">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0">
-          {% if item.bank.image_url %}
-          <img src="{{ item.bank.image_url }}" alt="{{ item.bank.name }}" class="bank-logo" style="width: 30px; height: 30px; object-fit: contain; margin-right: 10px;">
-          {% endif %}
-          <a href="{% url 'bank_view' item.bank.pk %}" class="text-decoration-none">{{ item.bank.name }}</a>
-        </h5>
-        <span class="badge bg-info">{{ item.selected_count }}/{{ item.max_categories }} categories</span>
+  <div class="period-toolbar">
+    <a href="{% url 'cashback_overview_month' prev_year prev_month %}" class="btn btn-outline-secondary period-nav" aria-label="Previous month">
+      <i class="bi bi-chevron-left"></i>
+    </a>
+    <div>
+      <div class="period-title">{{ year }}-{{ month|stringformat:"02d" }}</div>
+      <div class="period-subtitle">
+        {{ configured_bank_count }} bank{{ configured_bank_count|pluralize }} with cashback · {{ selected_total }} selected categor{{ selected_total|pluralize:"y,ies" }}
       </div>
-      <div class="card-body">
-        {% if item.cashback_month.common_limit %}
-        <p><strong>Common limit:</strong> {{ item.cashback_month.common_limit|floatformat:2 }} ₽</p>
-        {% else %}
-        <p><strong>Common limit:</strong> No limit</p>
-        {% endif %}
-        
-        <!-- Selected categories (always visible) -->
-        <div class="selected-view">
-          {% if item.categories %}
-          <h6>Selected categories</h6>
-          <ul class="list-group">
-            {% for cat in item.categories %}
-            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-              <div class="d-flex align-items-center">
-                {% if cat.category.image %}
-                <img src="{% static cat.category.image %}" alt="{{ cat.category.name }}" style="width: 24px; height: 24px; margin-right: 8px;">
-                {% endif %}
-                {{ cat.category.name }}
-              </div>
-              <span class="badge bg-primary">{{ cat.percent }}%</span>
-            </li>
-            {% endfor %}
-          </ul>
-          {% else %}
-          <p class="text-muted">No categories selected for this month</p>
-          {% endif %}
-        </div>
-        
-        <!-- All categories view (hidden by default) -->
-        <div class="all-view" style="display: none;">
-          <form method="post" action="{% url 'cashback_overview_save' year month item.bank.pk %}">
-            {% csrf_token %}
-            
-            {% if item.available or item.categories %}
-            <h6>All categories</h6>
-            <ul class="list-group mb-3">
-              {% for cat in item.categories %}
-              <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                <div class="form-check d-flex align-items-center">
-                  <input type="checkbox" 
-                         name="selected_ids[]" 
-                         value="{{ cat.pk }}" 
-                         class="form-check-input me-2 category-toggle"
-                         checked>
-                  <div class="d-flex align-items-center">
-                    {% if cat.category.image %}
-                    <img src="{% static cat.category.image %}" alt="{{ cat.category.name }}" style="width: 24px; height: 24px; margin-right: 8px;">
-                    {% endif %}
-                    {{ cat.category.name }}
-                  </div>
-                </div>
-                <span class="badge bg-secondary">{{ cat.percent }}%</span>
-              </li>
-              {% endfor %}
-              {% for cat in item.available %}
-              <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                <div class="form-check d-flex align-items-center">
-                  <input type="checkbox" 
-                         name="selected_ids[]" 
-                         value="{{ cat.pk }}" 
-                         class="form-check-input me-2 category-toggle">
-                  <div class="d-flex align-items-center">
-                    {% if cat.category.image %}
-                    <img src="{% static cat.category.image %}" alt="{{ cat.category.name }}" style="width: 24px; height: 24px; margin-right: 8px;">
-                    {% endif %}
-                    {{ cat.category.name }}
-                  </div>
-                </div>
-                <span class="badge bg-secondary">{{ cat.percent }}%</span>
-              </li>
-              {% endfor %}
-            </ul>
+    </div>
+    <a href="{% url 'cashback_overview_month' next_year next_month %}" class="btn btn-outline-secondary period-nav" aria-label="Next month">
+      <i class="bi bi-chevron-right"></i>
+    </a>
+  </div>
+
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div class="btn-group" role="group" aria-label="View mode">
+      <button type="button" class="btn btn-outline-primary active" id="showSelectedBtn">
+        <i class="bi bi-check-circle"></i> Show Selected
+      </button>
+      <button type="button" class="btn btn-outline-primary" id="showAllBtn">
+        <i class="bi bi-list-ul"></i> Show All
+      </button>
+    </div>
+    <span class="text-muted small">Toggle the view to edit category selections.</span>
+  </div>
+
+  {% if banks_with_cashback %}
+  <div class="row g-3" id="banksContainer">
+    {% for item in banks_with_cashback %}
+    <div class="col-lg-6">
+      <div class="cashback-overview-card" data-max-categories="{{ item.max_categories }}" data-selected-count="{{ item.selected_count }}">
+        <div class="cashback-card-header">
+          <a href="{% url 'bank_view' item.bank.pk %}" class="cashback-bank-link">
+            {% if item.bank.image_url %}
+            <img src="{{ item.bank.image_url }}" alt="{{ item.bank.name }}" class="bank-logo" />
             {% else %}
-            <p class="text-muted">No categories configured. Go to bank page to add categories.</p>
+            <span class="cashback-bank-placeholder"><i class="bi bi-bank"></i></span>
             {% endif %}
-            
-            {% if item.available or item.categories %}
-            <button type="submit" class="btn btn-success">
-              <i class="bi bi-save"></i> Save
-            </button>
+            <span class="min-w-0">
+              <span class="cashback-bank-name d-block">{{ item.bank.name }}</span>
+              <span class="text-muted small">Cashback categories</span>
+            </span>
+          </a>
+          <span class="badge rounded-pill {% if item.selected_count >= item.max_categories %}text-bg-success{% else %}text-bg-info{% endif %} js-selected-count">
+            {{ item.selected_count }}/{{ item.max_categories }}
+          </span>
+        </div>
+
+        <div class="cashback-card-body">
+          <div class="cashback-stats">
+            <div class="cashback-stat">
+              <span class="cashback-stat-label">Common limit</span>
+              <span class="cashback-stat-value">
+                {% if item.cashback_month.common_limit %}{{ item.cashback_month.common_limit|floatformat:2 }} ₽{% else %}No limit{% endif %}
+              </span>
+            </div>
+            <div class="cashback-stat">
+              <span class="cashback-stat-label">Categories</span>
+              <span class="cashback-stat-value">{{ item.selected_count }} of {{ item.max_categories }}</span>
+            </div>
+          </div>
+
+          <div class="selected-view">
+            <h6 class="cashback-section-title">Selected categories</h6>
+            {% if item.categories %}
+            <div class="cashback-list">
+              {% for cat in item.categories %}
+              <div class="cashback-category">
+                {% if cat.category.image %}
+                <img src="{% static cat.category.image %}" alt="" class="cashback-category-icon" />
+                {% else %}
+                <span class="cashback-category-icon cashback-category-icon--fallback"><i class="bi bi-tag"></i></span>
+                {% endif %}
+                <span class="cashback-category-name">{{ cat.category.name }}</span>
+                {% if cat.limit %}<span class="cashback-category-limit">≤ {{ cat.limit|floatformat:0 }} ₽</span>{% endif %}
+                <span class="cashback-category-rate">{{ cat.percent|floatformat:1 }}%</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">No categories selected for this month.</p>
             {% endif %}
-          </form>
+          </div>
+
+          <div class="all-view" style="display: none;">
+            <form method="post" action="{% url 'cashback_overview_save' year month item.bank.pk %}">
+              {% csrf_token %}
+
+              {% if item.categories or item.available %}
+              <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                <h6 class="cashback-section-title mb-0">All categories for this month</h6>
+                <span class="text-muted small">Choose up to {{ item.max_categories }}</span>
+              </div>
+
+              <div class="cashback-list mb-3">
+                {% for cat in item.categories %}
+                <label class="cashback-pick-row cashback-pick-row--selected">
+                  <input type="checkbox" name="selected_ids[]" value="{{ cat.pk }}" class="form-check-input category-toggle" checked />
+                  {% if cat.category.image %}
+                  <img src="{% static cat.category.image %}" alt="" class="cashback-category-icon" />
+                  {% else %}
+                  <span class="cashback-category-icon cashback-category-icon--fallback"><i class="bi bi-tag"></i></span>
+                  {% endif %}
+                  <span class="cashback-category-name">{{ cat.category.name }}</span>
+                  {% if cat.limit %}<span class="cashback-category-limit">≤ {{ cat.limit|floatformat:0 }} ₽</span>{% endif %}
+                  <span class="cashback-category-rate">{{ cat.percent|floatformat:1 }}%</span>
+                </label>
+                {% endfor %}
+
+                {% for cat in item.available %}
+                <label class="cashback-pick-row">
+                  <input type="checkbox" name="selected_ids[]" value="{{ cat.pk }}" class="form-check-input category-toggle" />
+                  {% if cat.category.image %}
+                  <img src="{% static cat.category.image %}" alt="" class="cashback-category-icon" />
+                  {% else %}
+                  <span class="cashback-category-icon cashback-category-icon--fallback"><i class="bi bi-tag"></i></span>
+                  {% endif %}
+                  <span class="cashback-category-name">{{ cat.category.name }}</span>
+                  {% if cat.limit %}<span class="cashback-category-limit">≤ {{ cat.limit|floatformat:0 }} ₽</span>{% endif %}
+                  <span class="cashback-category-rate">{{ cat.percent|floatformat:1 }}%</span>
+                </label>
+                {% endfor %}
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center gap-2">
+                <a href="{% url 'bank_view' item.bank.pk %}" class="btn btn-sm btn-outline-secondary">Configure percentages</a>
+                <button type="submit" class="btn btn-sm btn-success">
+                  <i class="bi bi-save"></i> Save
+                </button>
+              </div>
+              {% else %}
+              <p class="text-muted mb-2">No categories configured for this month.</p>
+              <a href="{% url 'bank_view' item.bank.pk %}" class="btn btn-sm btn-primary">Configure on bank page</a>
+              {% endif %}
+            </form>
+          </div>
         </div>
       </div>
     </div>
+    {% endfor %}
   </div>
-  {% endfor %}
+  {% else %}
+  <div class="cashback-empty-state">
+    <div class="mb-2" style="font-size: 2rem;"><i class="bi bi-cash-coin"></i></div>
+    <h5 class="mb-1">No cashback data for this month</h5>
+    {% if banks_without_cashback %}
+    <p class="mb-3">Choose a bank below to set up cashback categories.</p>
+    {% else %}
+    <p class="mb-3">Add a bank first, then configure its cashback categories.</p>
+    {% endif %}
+    <a href="{% url 'banks' %}" class="btn btn-primary">Go to banks to add cashback</a>
+  </div>
+  {% endif %}
+
+  {% if banks_without_cashback %}
+  <div class="mt-4">
+    <div class="d-flex justify-content-between align-items-end gap-2 flex-wrap mb-2">
+      <div>
+        <h5 class="mb-1">Not configured for this month</h5>
+        <p class="page-subtitle">Set up category percentages and limits on the bank page.</p>
+      </div>
+    </div>
+    <div class="row g-2">
+      {% for bank in banks_without_cashback %}
+      <div class="col-md-6 col-xl-4">
+        <div class="bank-tile">
+          <span class="bank-tile-logo">
+            {% if bank.image_url %}
+            <img src="{{ bank.image_url }}" alt="{{ bank.name }}" class="bank-logo" style="width: 100%; height: 100%; object-fit: contain;" />
+            {% else %}
+            <i class="bi bi-bank"></i>
+            {% endif %}
+          </span>
+          <div class="bank-tile-main">
+            <div class="bank-tile-name">{{ bank.name }}</div>
+            <div class="bank-tile-meta">No cashback set up for {{ year }}-{{ month|stringformat:"02d" }}</div>
+          </div>
+          <a href="{% url 'bank_view' bank.pk %}" class="btn btn-sm btn-outline-primary">Set up</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
 </div>
-{% else %}
-<div class="text-center text-muted py-5">
-  <p>No cashback data for this month</p>
-  <a href="{% url 'banks' %}" class="btn btn-primary">Go to banks to add cashback</a>
-</div>
-{% endif %}
 
 <script>
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
   const showSelectedBtn = document.getElementById('showSelectedBtn');
   const showAllBtn = document.getElementById('showAllBtn');
   const selectedViews = document.querySelectorAll('.selected-view');
   const allViews = document.querySelectorAll('.all-view');
-  
-  showSelectedBtn.addEventListener('click', function() {
-    showSelectedBtn.classList.add('active');
-    showAllBtn.classList.remove('active');
-    selectedViews.forEach(el => el.style.display = 'block');
-    allViews.forEach(el => el.style.display = 'none');
-  });
-  
-  showAllBtn.addEventListener('click', function() {
-    showAllBtn.classList.add('active');
-    showSelectedBtn.classList.remove('active');
-    selectedViews.forEach(el => el.style.display = 'none');
-    allViews.forEach(el => el.style.display = 'block');
-  });
-  
-  // Limit checkbox selection based on max_categories
-  document.querySelectorAll('.category-toggle').forEach(function(checkbox) {
-    checkbox.addEventListener('change', function() {
-      const card = this.closest('.card');
-      const maxCategories = parseInt(card.querySelector('.badge.bg-info').textContent.split('/')[1]);
-      const checkedCount = card.querySelectorAll('.category-toggle:checked').length;
-      
-      if (checkedCount >= maxCategories) {
-        card.querySelectorAll('.category-toggle:not(:checked)').forEach(function(cb) {
-          cb.disabled = true;
-        });
-      } else {
-        card.querySelectorAll('.category-toggle').forEach(function(cb) {
-          cb.disabled = false;
-        });
-      }
+
+  function setView(showAll) {
+    showSelectedBtn.classList.toggle('active', !showAll);
+    showAllBtn.classList.toggle('active', showAll);
+    selectedViews.forEach(function (el) {
+      el.style.display = showAll ? 'none' : 'block';
     });
+    allViews.forEach(function (el) {
+      el.style.display = showAll ? 'block' : 'none';
+    });
+  }
+
+  showSelectedBtn.addEventListener('click', function () {
+    setView(false);
+  });
+
+  showAllBtn.addEventListener('click', function () {
+    setView(true);
+  });
+
+  function refreshLimit(card) {
+    const maxCategories = parseInt(card.dataset.maxCategories, 10) || 0;
+    const toggles = card.querySelectorAll('.category-toggle');
+    const checked = card.querySelectorAll('.category-toggle:checked').length;
+
+    toggles.forEach(function (checkbox) {
+      checkbox.disabled = !checkbox.checked && checked >= maxCategories;
+    });
+
+    const counter = card.querySelector('.js-selected-count');
+    if (counter) {
+      counter.textContent = checked + '/' + maxCategories;
+      counter.classList.toggle('text-bg-success', checked >= maxCategories);
+      counter.classList.toggle('text-bg-info', checked < maxCategories);
+    }
+  }
+
+  document.querySelectorAll('.cashback-overview-card').forEach(function (card) {
+    card.querySelectorAll('.category-toggle').forEach(function (checkbox) {
+      checkbox.addEventListener('change', function () {
+        refreshLimit(card);
+      });
+    });
+    refreshLimit(card);
   });
 });
 </script>

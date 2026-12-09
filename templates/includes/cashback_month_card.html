@@ -1,0 +1,115 @@
+{% load static %}
+<div class="col-lg-6 mb-3">
+  <div class="cashback-card">
+    <div class="cashback-card-header">
+      <div>
+        <div class="cashback-month-label">{{ month_label }}</div>
+        <h5 class="cashback-month-title">{{ year }}-{{ month|stringformat:"02d" }}</h5>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <span class="badge rounded-pill {% if selected|length >= max_categories %}text-bg-success{% else %}text-bg-light border{% endif %}">
+          {{ selected|length }}/{{ max_categories }}
+        </span>
+        {% if month_obj %}
+        <a href="{% url 'bank_cashback_edit' bank.pk year month %}" class="btn btn-sm btn-outline-secondary" title="Edit limits" aria-label="Edit limits for {{ year }}-{{ month|stringformat:"02d" }}">
+          <i class="bi bi-sliders"></i>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="cashback-card-body">
+      <div class="cashback-stats">
+        <div class="cashback-stat">
+          <span class="cashback-stat-label">Common limit</span>
+          <span class="cashback-stat-value">
+            {% if month_obj and month_obj.common_limit %}{{ month_obj.common_limit|floatformat:2 }} ₽{% else %}No limit{% endif %}
+          </span>
+        </div>
+        <div class="cashback-stat">
+          <span class="cashback-stat-label">Categories</span>
+          <span class="cashback-stat-value">{{ selected|length }} of {{ max_categories }}</span>
+        </div>
+      </div>
+
+      <div class="cashback-progress" role="progressbar" aria-label="Selected cashback categories" aria-valuenow="{{ selected|length }}" aria-valuemin="0" aria-valuemax="{{ max_categories }}">
+        <div class="cashback-progress-bar {% if selected|length >= max_categories %}cashback-progress-bar--full{% endif %}" style="width: {% widthratio selected|length max_categories 100 %}%;"></div>
+      </div>
+
+      <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+        <h6 class="cashback-section-title mb-0">Selected categories</h6>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#{{ month_key }}ConfigModal">
+          <i class="bi bi-gear"></i> Show all categories
+        </button>
+      </div>
+
+      <div class="cashback-section">
+        {% if selected %}
+        <div class="cashback-list">
+          {% for cat in selected %}
+          <div class="cashback-category">
+            {% if cat.category.image %}
+            <img src="{% static cat.category.image %}" alt="" class="cashback-category-icon" />
+            {% else %}
+            <span class="cashback-category-icon cashback-category-icon--fallback"><i class="bi bi-tag"></i></span>
+            {% endif %}
+            <span class="cashback-category-name">{{ cat.category.name }}</span>
+            {% if cat.limit %}<span class="cashback-category-limit">≤ {{ cat.limit|floatformat:0 }} ₽</span>{% endif %}
+            <span class="cashback-category-rate">{{ cat.percent|floatformat:1 }}%</span>
+            <button type="button" class="cashback-action cashback-action--remove toggle-category"
+                    data-month-key="{{ month_key }}" data-cat-id="{{ cat.pk }}" data-action="remove"
+                    title="Remove {{ cat.category.name }}" aria-label="Remove {{ cat.category.name }}">✕</button>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-muted small mb-0">No categories selected for this month yet.</p>
+        {% endif %}
+      </div>
+
+      {% if available %}
+      <div class="cashback-section">
+        <h6 class="cashback-section-title">Available this month</h6>
+        {% if selected|length >= max_categories %}
+        <p class="text-muted small mb-2">Category limit reached. Remove a selected category to add another.</p>
+        {% endif %}
+        <div class="cashback-list">
+          {% for cat in available %}
+          <div class="cashback-category">
+            {% if cat.category.image %}
+            <img src="{% static cat.category.image %}" alt="" class="cashback-category-icon" />
+            {% else %}
+            <span class="cashback-category-icon cashback-category-icon--fallback"><i class="bi bi-tag"></i></span>
+            {% endif %}
+            <span class="cashback-category-name">{{ cat.category.name }}</span>
+            {% if cat.limit %}<span class="cashback-category-limit">≤ {{ cat.limit|floatformat:0 }} ₽</span>{% endif %}
+            <span class="cashback-category-rate">{{ cat.percent|floatformat:1 }}%</span>
+            <button type="button" class="cashback-action cashback-action--add toggle-category"
+                    data-month-key="{{ month_key }}" data-cat-id="{{ cat.pk }}" data-action="add"
+                    title="Add {{ cat.category.name }}" aria-label="Add {{ cat.category.name }}"
+                    {% if selected|length >= max_categories %}disabled{% endif %}>+</button>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      {% if not month_obj and not selected and not available %}
+      <p class="text-muted small mb-0">No categories configured. Use "Show all categories" to choose categories and their percentages.</p>
+      {% endif %}
+
+      <form method="post" action="{% url 'bank_save_month_selection' bank.pk year month %}" id="{{ month_key }}SaveForm" class="d-none">
+        {% csrf_token %}
+        <input type="hidden" name="selected_ids" id="{{ month_key }}SelectedIds" value="{% for cat in selected %}{{ cat.pk }}{% if not forloop.last %},{% endif %}{% endfor %}" />
+      </form>
+
+      {% if selected or available %}
+      <div class="d-flex justify-content-end mt-3">
+        <button type="submit" form="{{ month_key }}SaveForm" class="btn btn-sm btn-success">
+          <i class="bi bi-save"></i> Save selection
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>

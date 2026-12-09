@@ -112,6 +112,14 @@ def shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
     return index // 12, index % 12 + 1
 
 
+def asset_totals_by_currency(assets) -> dict:
+    """Return per-currency balances for a list of assets."""
+    totals = {}
+    for asset in assets:
+        totals[asset.currency] = totals.get(asset.currency, Decimal('0')) + asset.balance
+    return totals
+
+
 def month_date_range(year: int, month: int) -> tuple[datetime, datetime]:
     last_day = calendar.monthrange(year, month)[1]
     return (
@@ -716,11 +724,41 @@ def asset_add(request):
         
         return redirect('assets')
     
+    prefill_type = request.GET.get('type', '')
+    if prefill_type not in AssetType.values:
+        prefill_type = ''
+
+    def query_object(model, key):
+        value = request.GET.get(key)
+        if not value:
+            return None
+        try:
+            return model.objects.filter(pk=value).first()
+        except (TypeError, ValueError):
+            return None
+
+    prefill_bank = query_object(Bank, 'bank')
+    prefill_provider = query_object(Provider, 'provider')
+
+    bank_asset_types = {
+        AssetType.DEBIT_CARD,
+        AssetType.CREDIT_CARD,
+        AssetType.DEPOSIT,
+        AssetType.SAVING_ACCOUNT,
+    }
+    if prefill_bank and prefill_type not in bank_asset_types:
+        prefill_type = AssetType.DEBIT_CARD
+    if prefill_provider and prefill_type != AssetType.E_WALLET:
+        prefill_type = AssetType.E_WALLET
+
     return render(request, 'asset_form.html', {
         'asset_types': AssetType.choices,
         'brokerage_account_types': BrokerageAccountType.choices,
         'banks': Bank.objects.all(),
         'providers': Provider.objects.all(),
+        'prefill_type': prefill_type,
+        'prefill_bank': prefill_bank,
+        'prefill_provider': prefill_provider,
     })
 
 
@@ -1492,7 +1530,10 @@ def bank_view(request, pk):
     bank = get_object_or_404(Bank, pk=pk)
     assets = []
     for asset_class in [DebitCardAsset, CreditCardAsset, DepositAsset, SavingAccount]:
-        assets.extend(asset_class.objects.filter(bank=bank, user=request.user))
+        assets.extend(
+            asset_class.objects.filter(bank=bank, user=request.user).select_related('bank')
+        )
+    assets.sort(key=lambda asset: (asset.get_type_display(), asset.name))
 
     today = timezone.now()
     current_year = today.year
@@ -1522,6 +1563,7 @@ def bank_view(request, pk):
         
         # Selected bank cashback categories
         selected = [s.bank_cashback_category for s in selections]
+        selected.sort(key=lambda category: category.category.name)
         
         # Get month-specific category configs
         month_cat_configs = BankCashbackMonthCategory.objects.filter(
@@ -1563,6 +1605,8 @@ def bank_view(request, pk):
     return render(request, 'bank_view.html', {
         'bank': bank,
         'assets': assets,
+        'asset_count': len(assets),
+        'asset_totals_by_currency': asset_totals_by_currency(assets),
         'current_year': current_year,
         'current_month': current_month,
         'next_year': next_year,
@@ -1573,6 +1617,14 @@ def bank_view(request, pk):
         'current_available': current_available,
         'next_selected': next_selected,
         'next_available': next_available,
+        'current_max_categories': (
+            current_month_obj.get_max_categories()
+            if current_month_obj else bank.cashback_categories_limit
+        ),
+        'next_max_categories': (
+            next_month_obj.get_max_categories()
+            if next_month_obj else bank.cashback_categories_limit
+        ),
         'current_month_category_ids': current_month_cat_ids,
         'next_month_category_ids': next_month_cat_ids,
         'current_month_category_values': current_month_cat_values,
@@ -1689,8 +1741,18 @@ def provider_edit(request, pk):
 @login_required
 def provider_view(request, pk):
     provider = get_object_or_404(Provider, pk=pk)
-    assets = EWalletAsset.objects.filter(provider=provider, user=request.user)
-    return render(request, 'provider_view.html', {'provider': provider, 'assets': assets})
+    assets = list(
+        EWalletAsset.objects.filter(
+            provider=provider,
+            user=request.user,
+        ).select_related('provider')
+    )
+    return render(request, 'provider_view.html', {
+        'provider': provider,
+        'assets': assets,
+        'asset_count': len(assets),
+        'asset_totals_by_currency': asset_totals_by_currency(assets),
+    })
 
 
 @login_required
@@ -1719,7 +1781,9 @@ def cashback_overview(request, year=None, month=None):
         next_month = month + 1
 
     banks_with_cashback = []
+    banks_without_cashback = []
     all_banks = Bank.objects.all()
+    selected_total = 0
 
     for bank in all_banks:
         cashback_month = cashback_month_for_user(bank, year, month, request.user)
@@ -1732,6 +1796,7 @@ def cashback_overview(request, year=None, month=None):
             
             selected_ids = set(s.bank_cashback_category_id for s in selections)
             categories = [s.bank_cashback_category for s in selections]
+            categories.sort(key=lambda category: category.category.name)
             
             # Get month-specific category configs to scope available categories
             month_cat_configs = BankCashbackMonthCategory.objects.filter(
@@ -1758,6 +1823,7 @@ def cashback_overview(request, year=None, month=None):
                     cat.percent = values['percent']
                     cat.limit = values['limit']
             
+            selected_total += len(categories)
             banks_with_cashback.append({
                 'bank': bank,
                 'cashback_month': cashback_month,
@@ -1767,6 +1833,8 @@ def cashback_overview(request, year=None, month=None):
                 'available': list(all_bank_cats),
                 'selected_ids': selected_ids,
             })
+        else:
+            banks_without_cashback.append(bank)
 
     return render(request, 'cashback_overview.html', {
         'year': year,
@@ -1776,6 +1844,9 @@ def cashback_overview(request, year=None, month=None):
         'next_year': next_year,
         'next_month': next_month,
         'banks_with_cashback': banks_with_cashback,
+        'banks_without_cashback': banks_without_cashback,
+        'configured_bank_count': len(banks_with_cashback),
+        'selected_total': selected_total,
     })
 
 

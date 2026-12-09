@@ -1,95 +1,74 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load finance_extras %}
 {% block title %}Assets - Finance Manager{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/finance-ui.css' %}" />
+{% endblock %}
+
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-2">
-  <h2>Assets</h2>
-  <a href="{% url 'asset_add' %}" class="btn btn-primary">+ Add Asset</a>
-</div>
-
-<div class="card mb-4">
-  <div class="card-header bg-light">
-    <strong>Total Balance</strong>
-  </div>
-  <div class="card-body p-0">
-    {% for currency, total in total_by_currency.items %}
-    <div class="py-1 px-3 border-bottom d-flex justify-content-between align-items-center">
-      <span class="fst-italic">{{ currency }}</span>
-      <strong class="fst-italic {% if total >= 0 %}text-success{% else %}text-danger{% endif %}">
-        {{ total|floatformat:2 }}
-        {% if currency == 'RUB' %}₽{% elif currency == 'USD' %}${% elif currency == 'EUR' %}€{% elif currency == 'CNY' %}¥{% else %}{{ currency }}{% endif %}
-      </strong>
+<div class="finance-page">
+  <div class="page-heading">
+    <div>
+      <h2>Assets</h2>
+      <p class="page-subtitle">Balances grouped by asset type and currency.</p>
     </div>
-    {% endfor %}
-  </div>
-</div>
-
-<hr class="border-2 border-dark my-4">
-
-{% for asset_type, type_data in assets_by_type.items %}
-<div class="card mb-3">
-  <div class="card-header bg-light">
-    <strong>{{ asset_type }}</strong>
-  </div>
-  <div class="card-body p-0">
-    {% for currency, total in type_data.totals_by_currency.items %}
-    <div class="py-1 px-3 border-bottom d-flex justify-content-between align-items-center">
-      <span class="fst-italic">{{ currency }}</span>
-      <strong class="fst-italic {% if total >= 0 %}text-dark{% else %}text-danger{% endif %}">
-        {{ total|floatformat:2 }}
-        {% if currency == 'RUB' %}₽{% elif currency == 'USD' %}${% elif currency == 'EUR' %}€{% elif currency == 'CNY' %}¥{% else %}{{ currency }}{% endif %}
-      </strong>
+    <div class="page-heading-actions">
+      <a href="{% url 'asset_add' %}" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Add Asset</a>
     </div>
-    {% endfor %}
   </div>
-  {% if type_data.assets %}
-  <hr class="border-2 border-dark my-0">
-  {% endif %}
-  <div class="card-body p-0">
-    {% for asset in type_data.assets %}
-    <div class="card-body border-bottom d-flex justify-content-between align-items-center">
-      <a href="{% url 'transactions_asset' asset.pk %}" class="transaction-link d-flex justify-content-between align-items-center" style="width: 100%">
-        <div class="d-flex align-items-center gap-2">
-          {% if asset.bank %}
-            {% if asset.bank.image_url %}
-            <img src="{{ asset.bank.image_url }}" alt="{{ asset.bank.name }}" class="bank-logo" style="width: 28px; height: 28px; object-fit: contain;">
-            {% else %}
-            <span class="badge bg-secondary"><i class="bi bi-bank"></i></span>
-            {% endif %}
-          {% elif asset.provider %}
-            {% if asset.provider.image_url %}
-            <img src="{{ asset.provider.image_url }}" alt="{{ asset.provider.name }}" style="width: 28px; height: 28px; object-fit: contain; border-radius: 4px;">
-            {% else %}
-            <span class="badge bg-secondary"><i class="bi bi-wallet2"></i></span>
-            {% endif %}
-          {% endif %}
-          <div>
-            <strong>{{ asset.name }}</strong>
-            {% if asset.bank_name %}
-            <span class="text-muted ms-1">({{ asset.bank_name }})</span>
-            {% elif asset.provider_name %}
-            <span class="text-muted ms-1">({{ asset.provider_name }})</span>
-            {% endif %}
-          </div>
-        </div>
-        <div class="d-flex align-items-center gap-2">
-          <a href="{% url 'asset_edit' asset.pk %}" class="text-decoration-none" style="margin-right: 0.5rem;">
-            <i class="bi bi-pencil"></i>
-          </a>
-          <strong class="{% if asset.balance >= 0 %}text-dark{% else %}text-danger{% endif %}">
-            {{ asset.balance|floatformat:2 }}
-          </strong>
-          <small class="text-muted">{% if asset.currency == 'RUB' %}₽{% elif asset.currency == 'USD' %}${% elif asset.currency == 'EUR' %}€{% elif asset.currency == 'CNY' %}¥{% else %}{{ asset.currency }}{% endif %}</small>
-        </div>
-      </a>
+
+  <div class="asset-ledger mb-4">
+    <div class="asset-ledger-header">
+      <div>
+        <h5 class="asset-ledger-title">Total Balance</h5>
+        <div class="asset-ledger-meta">All active assets</div>
+      </div>
     </div>
-    {% endfor %}
+    <div class="asset-totals">
+      {% for currency, total in total_by_currency.items %}
+      <span class="asset-total">
+        <span class="asset-total-currency">{{ currency }}</span>
+        <span class="asset-total-amount {% if total < 0 %}asset-total-amount--negative{% endif %}">{{ total|floatformat:2 }} {{ currency|currency_symbol }}</span>
+      </span>
+      {% empty %}
+      <span class="text-muted small">No active assets yet.</span>
+      {% endfor %}
+    </div>
   </div>
+
+  {% for asset_type, type_data in assets_by_type.items %}
+  <div class="asset-ledger">
+    <div class="asset-ledger-header">
+      <div>
+        <h5 class="asset-ledger-title">{{ asset_type }}</h5>
+        <div class="asset-ledger-meta">{{ type_data.assets|length }} asset{{ type_data.assets|length|pluralize }}</div>
+      </div>
+    </div>
+
+    <div class="asset-totals">
+      {% for currency, total in type_data.totals_by_currency.items %}
+      <span class="asset-total">
+        <span class="asset-total-currency">{{ currency }}</span>
+        <span class="asset-total-amount {% if total < 0 %}asset-total-amount--negative{% endif %}">{{ total|floatformat:2 }} {{ currency|currency_symbol }}</span>
+      </span>
+      {% endfor %}
+    </div>
+
+    <div class="asset-ledger-body">
+      {% for asset in type_data.assets %}
+      {% include 'includes/asset_row.html' with asset=asset %}
+      {% endfor %}
+    </div>
+  </div>
+  {% empty %}
+  <div class="cashback-empty-state">
+    <div class="mb-2" style="font-size: 2rem;"><i class="bi bi-wallet2"></i></div>
+    <h5 class="mb-1">No assets yet</h5>
+    <p class="mb-3">Add your first asset to start tracking balances and transactions.</p>
+    <a href="{% url 'asset_add' %}" class="btn btn-primary">Add your first asset</a>
+  </div>
+  {% endfor %}
 </div>
-{% empty %}
-<div class="text-center text-muted py-5">
-  <p>No assets yet</p>
-  <a href="{% url 'asset_add' %}" class="btn btn-primary">Add your first asset</a>
-</div>
-{% endfor %}
 {% endblock %}

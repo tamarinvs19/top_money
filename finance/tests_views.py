@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.utils.timezone import make_aware
 from decimal import Decimal
 from datetime import datetime, timedelta
+from html.parser import HTMLParser
 
 from finance.models import Asset, DebitCardAsset, CreditCardAsset, Transaction, AssetType, TransactionType, CashAsset, SavingAccount, EWalletAsset, InvitationCode, CommissionType, Provider, Bank, RecentAsset
 
@@ -2255,3 +2256,365 @@ class StatisticsCategoryLinksTest(TestCase):
             + '?type=REFILL&category=SALARY'
         )
         self.assertEqual(response.context['income_data'][0]['url'], expected_url)
+
+
+class BankAssetsUiTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='bankui', password='testpass123')
+        self.client.login(username='bankui', password='testpass123')
+        self.bank = Bank.objects.create(name='UI Bank', cashback_categories_limit=3)
+
+    def _create_bank_card(self, name, balance, digits='1234'):
+        asset = create_asset_with_balance(
+            self.user, name, AssetType.DEBIT_CARD, 'RUB', Decimal(balance)
+        )
+        asset.bank = self.bank
+        asset.last_4_digits = digits
+        asset.save()
+        return asset
+
+    def test_bank_page_shows_asset_total_and_card_details(self):
+        self._create_bank_card('Main card', '100.00')
+        self._create_bank_card('Second card', '50.00', digits='9876')
+
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+
+        self.assertContains(response, '150.00')
+        self.assertContains(response, '•••• 1234')
+        self.assertContains(response, '•••• 9876')
+        self.assertContains(response, 'asset-row-main')
+        self.assertContains(response, 'asset-row-action')
+
+    def test_bank_page_add_asset_link_prefills_bank(self):
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+
+        expected_url = (
+            reverse('asset_add')
+            + f'?bank={self.bank.pk}&type=DEBIT_CARD'
+        )
+        self.assertContains(response, expected_url)
+
+    def test_bank_asset_rows_do_not_nest_anchor_tags(self):
+        class AnchorNestingParser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.depth = 0
+                self.has_nested_anchor = False
+
+            def handle_starttag(self, tag, attrs):
+                if tag == 'a':
+                    if self.depth:
+                        self.has_nested_anchor = True
+                    self.depth += 1
+
+            def handle_endtag(self, tag):
+                if tag == 'a' and self.depth:
+                    self.depth -= 1
+
+        self._create_bank_card('Main card', '100.00')
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+        parser = AnchorNestingParser()
+        parser.feed(response.content.decode())
+
+        self.assertFalse(parser.has_nested_anchor)
+
+    def test_bank_page_empty_assets_state_prefills_bank(self):
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+
+        self.assertContains(response, 'No assets in this bank yet')
+        self.assertContains(response, 'Add the first asset')
+
+    def test_bank_page_shows_selected_category_limit(self):
+        from finance.models import (
+            BankCashbackCategory,
+            BankCashbackMonth,
+            BankCashbackMonthCategory,
+            BankCashbackSelection,
+            CashbackCategory,
+        )
+
+        today = timezone.now()
+        month = BankCashbackMonth.objects.create(
+            bank=self.bank,
+            user=self.user,
+            year=today.year,
+            month=today.month,
+        )
+        category = CashbackCategory.objects.create(name='Groceries')
+        BankCashbackMonthCategory.objects.create(
+            bank_cashback_month=month,
+            category=category,
+            percent=Decimal('5.0'),
+            limit=Decimal('1000.00'),
+        )
+        bank_category = BankCashbackCategory.objects.create(
+            bank=self.bank,
+            category=category,
+            percent=Decimal('5.0'),
+        )
+        BankCashbackSelection.objects.create(
+            bank_cashback_month=month,
+            bank_cashback_category=bank_category,
+            user=self.user,
+            is_selected=True,
+        )
+
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+
+        self.assertContains(response, 'Groceries')
+        self.assertContains(response, '5.0%')
+        self.assertContains(response, '≤ 1000 ₽')
+
+    def test_bank_page_cashback_form_uses_reversed_action(self):
+        today = timezone.now()
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+
+        expected_action = reverse(
+            'bank_save_month_selection',
+            args=[self.bank.pk, today.year, today.month],
+        )
+        self.assertContains(response, f'action="{expected_action}"')
+        self.assertContains(response, 'currentSelectedIds')
+        self.assertContains(response, 'nextSelectedIds')
+
+    def test_bank_page_cashback_modal_has_data_url(self):
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+
+        expected_url = reverse('bank_add_new_category', args=[self.bank.pk])
+        self.assertContains(response, f'data-add-category-url="{expected_url}"')
+
+    def test_cashback_limits_page_renders(self):
+        today = timezone.now()
+        response = self.client.get(
+            reverse(
+                'bank_cashback_edit',
+                args=[self.bank.pk, today.year, today.month],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Edit Cashback Limits')
+        self.assertContains(response, self.bank.name)
+
+    def test_bank_page_blocks_adding_categories_over_month_limit(self):
+        from finance.models import (
+            BankCashbackCategory,
+            BankCashbackMonth,
+            BankCashbackMonthCategory,
+            BankCashbackSelection,
+            CashbackCategory,
+        )
+
+        today = timezone.now()
+        month = BankCashbackMonth.objects.create(
+            bank=self.bank,
+            user=self.user,
+            year=today.year,
+            month=today.month,
+            max_categories=1,
+        )
+        selected_category = CashbackCategory.objects.create(name='Selected category')
+        available_category = CashbackCategory.objects.create(name='Available category')
+
+        for category in (selected_category, available_category):
+            BankCashbackMonthCategory.objects.create(
+                bank_cashback_month=month,
+                category=category,
+                percent=Decimal('5.0'),
+            )
+            BankCashbackCategory.objects.create(
+                bank=self.bank,
+                category=category,
+                percent=Decimal('5.0'),
+            )
+
+        BankCashbackSelection.objects.create(
+            bank_cashback_month=month,
+            bank_cashback_category=BankCashbackCategory.objects.get(
+                bank=self.bank, category=selected_category
+            ),
+            user=self.user,
+            is_selected=True,
+        )
+
+        response = self.client.get(reverse('bank_view', args=[self.bank.pk]))
+
+        self.assertContains(response, 'Category limit reached')
+        self.assertContains(response, 'Available category')
+
+
+class AssetPrefillUiTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='prefill', password='testpass123')
+        self.client.login(username='prefill', password='testpass123')
+        self.bank = Bank.objects.create(name='Prefill Bank')
+        self.provider = Provider.objects.create(name='Prefill Wallet')
+
+    def test_asset_add_prefills_bank_from_query(self):
+        url = reverse('asset_add') + f'?bank={self.bank.pk}&type=DEBIT_CARD'
+        response = self.client.get(url)
+
+        self.assertEqual(response.context['prefill_bank'], self.bank)
+        self.assertEqual(response.context['prefill_type'], AssetType.DEBIT_CARD)
+        self.assertContains(response, f'<option value="{self.bank.pk}" selected>', html=False)
+        self.assertContains(response, 'Adding an asset to')
+
+    def test_asset_add_prefills_provider_from_query(self):
+        url = reverse('asset_add') + f'?provider={self.provider.pk}&type=E_WALLET'
+        response = self.client.get(url)
+
+        self.assertEqual(response.context['prefill_provider'], self.provider)
+        self.assertEqual(response.context['prefill_type'], AssetType.E_WALLET)
+        self.assertContains(response, f'<option value="{self.provider.pk}" selected>', html=False)
+        self.assertContains(response, 'Adding an e-wallet to')
+
+    def test_asset_add_ignores_invalid_prefill(self):
+        response = self.client.get(reverse('asset_add') + '?bank=999999&type=UNKNOWN')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context['prefill_bank'])
+        self.assertEqual(response.context['prefill_type'], '')
+
+
+class CashbackOverviewUiTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='overview', password='testpass123')
+        self.client.login(username='overview', password='testpass123')
+        self.bank = Bank.objects.create(name='Overview Bank', cashback_categories_limit=3)
+
+    def test_overview_lists_unconfigured_banks(self):
+        response = self.client.get(reverse('cashback_overview'))
+
+        self.assertContains(response, 'Overview Bank')
+        self.assertContains(response, 'Not configured for this month')
+        self.assertContains(response, 'Set up')
+
+    def test_overview_empty_state_still_mentions_no_data(self):
+        response = self.client.get(reverse('cashback_overview'))
+
+        self.assertContains(response, 'No cashback data for this month')
+
+    def test_overview_card_has_selection_limit_data(self):
+        from finance.models import (
+            BankCashbackCategory,
+            BankCashbackMonth,
+            BankCashbackSelection,
+            CashbackCategory,
+        )
+
+        today = timezone.now()
+        month = BankCashbackMonth.objects.create(
+            bank=self.bank,
+            user=self.user,
+            year=today.year,
+            month=today.month,
+        )
+        category = CashbackCategory.objects.create(name='Groceries')
+        bank_category = BankCashbackCategory.objects.create(
+            bank=self.bank,
+            category=category,
+            percent=Decimal('5.0'),
+        )
+        BankCashbackSelection.objects.create(
+            bank_cashback_month=month,
+            bank_cashback_category=bank_category,
+            user=self.user,
+            is_selected=True,
+        )
+
+        response = self.client.get(
+            reverse('cashback_overview_month', args=[today.year, today.month])
+        )
+
+        self.assertContains(response, 'data-max-categories="3"')
+        self.assertContains(response, 'data-selected-count="1"')
+        self.assertContains(response, 'Configure percentages')
+        self.assertContains(response, 'Groceries')
+
+    def test_overview_shows_category_limit(self):
+        from finance.models import (
+            BankCashbackCategory,
+            BankCashbackMonth,
+            BankCashbackMonthCategory,
+            BankCashbackSelection,
+            CashbackCategory,
+        )
+
+        today = timezone.now()
+        month = BankCashbackMonth.objects.create(
+            bank=self.bank,
+            user=self.user,
+            year=today.year,
+            month=today.month,
+        )
+        category = CashbackCategory.objects.create(name='Cafes')
+        BankCashbackMonthCategory.objects.create(
+            bank_cashback_month=month,
+            category=category,
+            percent=Decimal('4.0'),
+            limit=Decimal('500.00'),
+        )
+        bank_category = BankCashbackCategory.objects.create(
+            bank=self.bank,
+            category=category,
+            percent=Decimal('4.0'),
+        )
+        BankCashbackSelection.objects.create(
+            bank_cashback_month=month,
+            bank_cashback_category=bank_category,
+            user=self.user,
+            is_selected=True,
+        )
+
+        response = self.client.get(
+            reverse('cashback_overview_month', args=[today.year, today.month])
+        )
+
+        self.assertContains(response, '≤ 500 ₽')
+        self.assertContains(response, '4.0%')
+
+
+class BanksPageUiTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='banksui', password='testpass123')
+        self.client.login(username='banksui', password='testpass123')
+
+    def test_banks_page_shows_cashback_navigation(self):
+        Bank.objects.create(name='Nav Bank', cashback_categories_limit=4)
+        response = self.client.get(reverse('banks'))
+
+        self.assertContains(response, 'Cashback')
+        self.assertContains(response, '4 cashback categories')
+
+    def test_banks_page_empty_state_invites_first_bank(self):
+        response = self.client.get(reverse('banks'))
+
+        self.assertContains(response, 'No banks yet')
+        self.assertContains(response, 'Add your first bank')
+
+
+class CashbackCategoriesUiTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='catsui', password='testpass123')
+        self.client.login(username='catsui', password='testpass123')
+
+    def test_categories_page_shows_count_and_empty_linked_category(self):
+        from finance.models import CashbackCategory
+
+        CashbackCategory.objects.create(name='No Icon Category')
+        response = self.client.get(reverse('cashback_categories_list'))
+
+        self.assertContains(response, '1 category available')
+        self.assertContains(response, 'No Icon Category')
+        self.assertContains(response, 'No linked expense category')
+
+    def test_categories_page_empty_state(self):
+        response = self.client.get(reverse('cashback_categories_list'))
+
+        self.assertContains(response, 'No cashback categories yet')
+        self.assertContains(response, 'Create your first category')

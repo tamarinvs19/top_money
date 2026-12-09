@@ -6,6 +6,21 @@
     <div class="card">
       <div class="card-body">
         <h4 class="mb-4">{% if asset %}Edit Asset{% else %}Add Asset{% endif %}</h4>
+        {% if prefill_bank %}
+        <div class="alert alert-light border d-flex align-items-center gap-2 py-2">
+          {% if prefill_bank.image_url %}
+          <img src="{{ prefill_bank.image_url }}" alt="{{ prefill_bank.name }}" class="bank-logo" style="width: 28px; height: 28px; object-fit: contain;" />
+          {% endif %}
+          <span>Adding an asset to <strong>{{ prefill_bank.name }}</strong>.</span>
+        </div>
+        {% elif prefill_provider %}
+        <div class="alert alert-light border d-flex align-items-center gap-2 py-2">
+          {% if prefill_provider.image_url %}
+          <img src="{{ prefill_provider.image_url }}" alt="{{ prefill_provider.name }}" style="width: 28px; height: 28px; object-fit: contain; border-radius: 4px;" />
+          {% endif %}
+          <span>Adding an e-wallet to <strong>{{ prefill_provider.name }}</strong>.</span>
+        </div>
+        {% endif %}
         <form method="post">
           {% csrf_token %}
           <div class="mb-3">
@@ -16,7 +31,7 @@
             <label class="form-label">Type</label>
             <select name="type" class="form-select" id="typeSelect" onchange="toggleFields()" {% if asset %}disabled{% endif %}>
               {% for value, label in asset_types %}
-              <option value="{{ value }}" {% if asset and asset.type == value %}selected{% endif %}>{{ label }}</option>
+              <option value="{{ value }}" {% if asset and asset.type == value %}selected{% elif not asset and prefill_type == value %}selected{% endif %}>{{ label }}</option>
               {% endfor %}
             </select>
             {% if asset %}<input type="hidden" name="type" value="{{ asset.type }}" />{% endif %}
@@ -48,7 +63,7 @@
               <select name="bank" class="form-select">
                 <option value="">-- Select Bank --</option>
                 {% for bank in banks %}
-                <option value="{{ bank.pk }}" {% if asset.bank_id == bank.pk %}selected{% endif %}>{{ bank.name }}</option>
+                <option value="{{ bank.pk }}" {% if asset and asset.bank_id == bank.pk %}selected{% elif not asset and prefill_bank.pk == bank.pk %}selected{% endif %}>{{ bank.name }}</option>
                 {% endfor %}
               </select>
             </div>
@@ -130,7 +145,7 @@
               <select name="provider" class="form-select">
                 <option value="">-- Select Provider --</option>
                 {% for provider in providers %}
-                <option value="{{ provider.pk }}" {% if asset.provider_id == provider.pk %}selected{% endif %}>{{ provider.name }}</option>
+                <option value="{{ provider.pk }}" {% if asset and asset.provider_id == provider.pk %}selected{% elif not asset and prefill_provider.pk == provider.pk %}selected{% endif %}>{{ provider.name }}</option>
                 {% endfor %}
               </select>
             </div>

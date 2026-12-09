@@ -1,0 +1,53 @@
+{% load finance_extras %}
+{% with balance=asset.balance %}
+<div class="asset-row">
+  <a class="asset-row-main" href="{% url 'transactions_asset' asset.pk %}" title="Open transactions for {{ asset.name }}">
+    <span class="asset-row-logo">
+      {% if asset.bank and asset.bank.image_url %}
+      <img src="{{ asset.bank.image_url }}" alt="" class="bank-logo" />
+      {% elif asset.provider and asset.provider.image_url %}
+      <img src="{{ asset.provider.image_url }}" alt="" style="border-radius: 4px;" />
+      {% elif asset.bank %}
+      <i class="bi bi-bank"></i>
+      {% else %}
+      <i class="bi bi-wallet2"></i>
+      {% endif %}
+    </span>
+
+    <span class="asset-row-body">
+      <span class="asset-row-name">{{ asset.name }}</span>
+      <span class="asset-row-meta">
+        <span class="asset-meta-pill">{{ asset.get_type_display }}</span>
+        {% if asset.bank_name and show_bank != False %}
+        <span class="asset-meta-pill"><i class="bi bi-bank"></i> {{ asset.bank_name }}</span>
+        {% elif asset.provider_name and show_provider != False %}
+        <span class="asset-meta-pill"><i class="bi bi-wallet2"></i> {{ asset.provider_name }}</span>
+        {% endif %}
+        {% if asset.last_4_digits %}
+        <span class="asset-meta-pill" title="Card number ending">•••• {{ asset.last_4_digits }}</span>
+        {% endif %}
+        {% if asset.interest_rate %}
+        <span class="asset-meta-pill">{{ asset.interest_rate|floatformat:2 }}%</span>
+        {% endif %}
+        {% if asset.credit_limit %}
+        <span class="asset-meta-pill">Limit {{ asset.credit_limit|floatformat:0 }} {{ asset.currency|currency_symbol }}</span>
+        {% endif %}
+        {% if asset.renewal_date %}
+        <span class="asset-meta-pill">Renews {{ asset.renewal_date|date:"d M Y" }}</span>
+        {% endif %}
+      </span>
+    </span>
+
+    <span class="asset-row-balance">
+      <span class="asset-row-amount {% if balance < 0 %}asset-row-amount--negative{% endif %}">
+        {{ balance|floatformat:2 }}
+      </span>
+      <span class="asset-row-currency">{{ asset.currency|currency_symbol }}</span>
+    </span>
+  </a>
+
+  <a class="asset-row-action" href="{% url 'asset_edit' asset.pk %}" title="Edit {{ asset.name }}" aria-label="Edit {{ asset.name }}">
+    <i class="bi bi-pencil"></i>
+  </a>
+</div>
+{% endwith %}

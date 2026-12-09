@@ -3383,10 +3383,10 @@ class BankSaveCategoriesViewTest(TestCase):
         month_cats = BankCashbackMonthCategory.objects.filter(bank_cashback_month=month_obj)
         self.assertEqual(month_cats.count(), 2)
         
-        # Check bank page shows "Available categories" with Products and Transport
+        # Check bank page shows "Available this month" with Products and Transport
         response = self.client.get(f'/bank/{self.bank.pk}/')
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Available categories')
+        self.assertContains(response, 'Available this month')
         self.assertContains(response, 'Products')
         self.assertContains(response, 'Transport')
         self.assertContains(response, 'Save')
@@ -3658,7 +3658,7 @@ class BankViewWithNewCategoriesTest(TestCase):
         
         response = self.client.get(f'/bank/{self.bank.pk}/')
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Available categories')
+        self.assertContains(response, 'Available this month')
         self.assertContains(response, 'Products')
     
     def test_bank_view_passes_available_categories_to_template(self):
@@ -3878,9 +3878,8 @@ class BankViewWithNewCategoriesTest(TestCase):
         # Check that the bank view no longer shows cat1 (it was unconfigured)
         response = self.client.get(f'/bank/{self.bank.pk}/')
         self.assertEqual(response.status_code, 200)
-        content = response.content.decode()
-        # cat1 should NOT be in Selected or Available sections
-        self.assertNotIn('Selected categories', content)
+        self.assertEqual(response.context['current_selected'], [])
+        self.assertEqual(response.context['current_available'], [])
 
     def test_bank_view_shows_corect_checkbox_state(self):
         """Test that the config modal shows correct checkbox state based on month categories."""
@@ -3919,9 +3918,9 @@ class BankViewWithNewCategoriesTest(TestCase):
         modal_content = modal_match.group(0)
 
         # cat1 checkbox should be checked
-        self.assertIn('id="current_cat_1"\n                        checked>', modal_content)
+        self.assertRegex(modal_content, r'id="current_cat_1"[^>]*checked')
         # cat2 checkbox should NOT be checked
-        self.assertNotIn('id="current_cat_2"\n                        checked>', modal_content)
+        self.assertNotRegex(modal_content, r'id="current_cat_2"[^>]*checked')
 
     def test_uncheck_category_removes_selection(self):
         """Test that unchecking a category removes it from BankCashbackSelection too."""
@@ -3976,8 +3975,8 @@ class BankViewWithNewCategoriesTest(TestCase):
         # Check that the main page no longer shows cat1 as "Selected"
         response = self.client.get(f'/bank/{self.bank.pk}/')
         self.assertEqual(response.status_code, 200)
-        content = response.content.decode()
-        self.assertNotIn('Selected categories', content)
+        self.assertEqual(response.context['current_selected'], [])
+        self.assertEqual(response.context['current_available'], [])
 
     def test_next_month_does_not_show_previous_month_categories_as_available(self):
         """Test that next month's available categories don't include previous month's."""

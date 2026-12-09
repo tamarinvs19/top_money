@@ -1,27 +1,48 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Edit Cashback - Finance Manager{% endblock %}
-{% block content %}
-<div class="d-flex align-items-center mb-4">
-  <h2>Edit Cashback: {{ bank.name }} - {{ cashback_month.year }}-{{ cashback_month.month|stringformat:"02d" }}</h2>
-</div>
 
-<form method="post">
-  {% csrf_token %}
-  <div class="card mb-3">
-    <div class="card-body">
-      <div class="mb-3">
-        <label for="common_limit" class="form-label">Common monthly limit (₽)</label>
-        <input type="number" class="form-control" id="common_limit" name="common_limit" step="0.01" value="{{ cashback_month.common_limit|default:'' }}" placeholder="Leave empty for no limit">
-      </div>
-      <div class="mb-3">
-        <label for="max_categories" class="form-label">Max categories to select</label>
-        <input type="number" class="form-control" id="max_categories" name="max_categories" value="{{ cashback_month.max_categories|default:bank.cashback_categories_limit }}" min="1">
-        <small class="text-muted">Default from bank: {{ bank.cashback_categories_limit }}</small>
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/finance-ui.css' %}" />
+{% endblock %}
+
+{% block content %}
+<div class="finance-page">
+  <div class="page-heading">
+    <div>
+      <h2>Edit Cashback Limits</h2>
+      <p class="page-subtitle">{{ bank.name }} · {{ cashback_month.year }}-{{ cashback_month.month|stringformat:"02d" }}</p>
+    </div>
+    <div class="page-heading-actions">
+      <a href="{% url 'bank_view' bank.pk %}" class="btn btn-outline-secondary">Back to bank</a>
+    </div>
+  </div>
+
+  <div class="row justify-content-center">
+    <div class="col-lg-7">
+      <div class="card mb-3">
+        <div class="card-body">
+          <form method="post">
+            {% csrf_token %}
+            <div class="mb-3">
+              <label for="common_limit" class="form-label">Common monthly limit (₽)</label>
+              <input type="number" class="form-control" id="common_limit" name="common_limit" step="0.01" value="{{ cashback_month.common_limit|default:'' }}" placeholder="Leave empty for no limit" />
+              <div class="form-text">The overall cashback limit for this bank and month.</div>
+            </div>
+            <div class="mb-4">
+              <label for="max_categories" class="form-label">Max categories to select</label>
+              <input type="number" class="form-control" id="max_categories" name="max_categories" value="{{ cashback_month.max_categories|default:bank.cashback_categories_limit }}" min="1" />
+              <div class="form-text">Default from bank: {{ bank.cashback_categories_limit }}.</div>
+            </div>
+
+            <div class="d-flex gap-2">
+              <button type="submit" class="btn btn-primary">Save</button>
+              <a href="{% url 'bank_view' bank.pk %}" class="btn btn-outline-secondary">Cancel</a>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   </div>
-  
-  <button type="submit" class="btn btn-primary">Save</button>
-  <a href="{% url 'bank_view' bank.pk %}" class="btn btn-outline-secondary">Cancel</a>
-</form>
+</div>
 {% endblock %}
