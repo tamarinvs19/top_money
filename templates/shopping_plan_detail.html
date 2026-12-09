@@ -51,10 +51,10 @@
     <form method="post" action="{% url 'shopping_plan_archive_bought' plan.pk %}">
       {% csrf_token %}
       <button type="submit" class="btn btn-outline-secondary btn-sm"
-              title="Archive all bought products and hide them from this plan"
+              title="Archive bought{% if done_items %} ({{ done_items }}){% endif %}: hide bought products from this plan"
+              aria-label="Archive bought{% if done_items %} ({{ done_items }}){% endif %}"
               {% if not done_items %}disabled{% endif %}>
-        <i class="bi bi-archive me-1"></i>
-        Archive bought{% if done_items %} ({{ done_items }}){% endif %}
+        <i class="bi bi-archive"></i>
       </button>
     </form>
     <a href="{% url 'shopping_item_add' plan.pk %}" class="btn btn-primary btn-sm">+ Add Product</a>
