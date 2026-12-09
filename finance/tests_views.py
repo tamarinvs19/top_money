@@ -8,8 +8,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.timezone import make_aware
 from decimal import Decimal
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
+from unittest import mock
 
 from finance.models import Asset, DebitCardAsset, CreditCardAsset, Transaction, AssetType, TransactionType, CashAsset, SavingAccount, EWalletAsset, InvitationCode, CommissionType, Provider, Bank, RecentAsset
 
@@ -755,9 +756,10 @@ class TransactionDeleteViewTest(TestCase):
             to_asset=self.asset,
             date=timezone.now()
         )
+        local_date = timezone.localtime(transaction.date)
         url = reverse('transaction_delete', args=[transaction.pk])
         response = self.client.post(url)
-        self.assertRedirects(response, reverse('transactions_month', args=[transaction.date.year, transaction.date.month]) + f'#day-{transaction.date.strftime("%Y-%m-%d")}')
+        self.assertRedirects(response, reverse('transactions_month', args=[local_date.year, local_date.month]) + f'#day-{local_date.strftime("%Y-%m-%d")}')
         self.assertFalse(Transaction.objects.filter(pk=transaction.pk).exists())
     
     def test_transaction_delete_other_user_forbidden(self):
@@ -805,6 +807,197 @@ class TransactionMonthNavigationTest(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '1000')
+
+
+class TransactionLocalDateTest(TestCase):
+    """Transactions must be grouped by local date even though dates are stored in UTC."""
+
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='testuser', password='testpass123')
+        self.asset = DebitCardAsset.objects.create(
+            user=self.user,
+            name='Test Card',
+            type=AssetType.DEBIT_CARD,
+            currency='RUB',
+        )
+        self.client.login(username='testuser', password='testpass123')
+
+    def create_transaction(self, local_datetime, description):
+        return Transaction.objects.create(
+            user=self.user,
+            type=TransactionType.REFILL,
+            amount=Decimal('100.00'),
+            currency='RUB',
+            to_asset=self.asset,
+            description=description,
+            date=make_aware(local_datetime),
+        )
+
+    def test_late_evening_stays_on_its_local_day(self):
+        transaction = self.create_transaction(
+            datetime(2026, 12, 9, 23, 30), 'Late evening'
+        )
+
+        response = self.client.get(reverse('transactions_month', args=[2026, 12]))
+
+        grouped = response.context['transactions_by_day']
+        self.assertIn(date(2026, 12, 9), grouped)
+        self.assertIn(transaction, grouped[date(2026, 12, 9)]['transactions'])
+        self.assertNotIn(date(2026, 12, 10), grouped)
+
+    def test_after_midnight_moves_to_next_local_day(self):
+        evening = self.create_transaction(
+            datetime(2026, 12, 9, 23, 30), 'Before midnight'
+        )
+        after_midnight = self.create_transaction(
+            datetime(2026, 12, 10, 0, 30), 'After midnight'
+        )
+        early_morning = self.create_transaction(
+            datetime(2026, 12, 10, 1, 30), 'Early morning'
+        )
+
+        response = self.client.get(reverse('transactions_month', args=[2026, 12]))
+
+        grouped = response.context['transactions_by_day']
+        self.assertEqual(
+            [t.description for t in grouped[date(2026, 12, 9)]['transactions']],
+            ['Before midnight'],
+        )
+        self.assertEqual(
+            [t.description for t in grouped[date(2026, 12, 10)]['transactions']],
+            ['Early morning', 'After midnight'],
+        )
+        self.assertNotIn(evening, grouped[date(2026, 12, 10)]['transactions'])
+        self.assertNotIn(after_midnight, grouped[date(2026, 12, 9)]['transactions'])
+        self.assertNotIn(early_morning, grouped[date(2026, 12, 9)]['transactions'])
+        self.assertContains(response, 'id="day-2026-12-10"')
+        self.assertContains(response, 'id="day-2026-12-09"')
+
+    def test_after_midnight_on_first_day_stays_in_new_month(self):
+        transaction = self.create_transaction(
+            datetime(2026, 1, 1, 0, 30), 'New year night'
+        )
+
+        january_response = self.client.get(
+            reverse('transactions_month', args=[2026, 1])
+        )
+        december_response = self.client.get(
+            reverse('transactions_month', args=[2025, 12])
+        )
+
+        january_grouped = january_response.context['transactions_by_day']
+        self.assertIn(date(2026, 1, 1), january_grouped)
+        self.assertIn(
+            transaction, january_grouped[date(2026, 1, 1)]['transactions']
+        )
+        self.assertEqual(
+            december_response.context['transaction_count'],
+            0,
+        )
+
+    def test_year_view_groups_after_midnight_by_local_day(self):
+        transaction = self.create_transaction(
+            datetime(2026, 12, 10, 0, 30), 'After midnight'
+        )
+
+        response = self.client.get(reverse('transactions_year', args=[2026]))
+
+        grouped = response.context['transactions_by_day']
+        self.assertIn(date(2026, 12, 10), grouped)
+        self.assertIn(transaction, grouped[date(2026, 12, 10)]['transactions'])
+        self.assertNotIn(date(2026, 12, 9), grouped)
+
+    def test_default_period_uses_local_today(self):
+        with mock.patch(
+            'finance.views.timezone.localdate',
+            return_value=date(2026, 12, 1),
+        ):
+            response = self.client.get(reverse('transactions'))
+
+        self.assertEqual(response.context['year'], 2026)
+        self.assertEqual(response.context['month'], 12)
+
+    def test_statistics_month_boundary_uses_local_date(self):
+        transaction = self.create_transaction(
+            datetime(2026, 1, 1, 0, 30), 'After midnight income'
+        )
+
+        january_response = self.client.get(
+            reverse('statistics_month', args=[2026, 1])
+        )
+        december_response = self.client.get(
+            reverse('statistics_month', args=[2025, 12])
+        )
+
+        self.assertEqual(
+            january_response.context['total_income'], transaction.amount
+        )
+        self.assertEqual(
+            december_response.context['total_income'], Decimal('0')
+        )
+
+    def test_edit_form_shows_local_date_for_after_midnight(self):
+        transaction = self.create_transaction(
+            datetime(2026, 12, 10, 0, 30), 'After midnight'
+        )
+
+        response = self.client.get(
+            reverse('transaction_edit', args=[transaction.pk])
+        )
+
+        self.assertContains(response, 'value="2026-12-10"')
+        self.assertEqual(response.context['initial_date'], '2026-12-10')
+        self.assertIn('#day-2026-12-10', response.context['cancel_url'])
+
+    def test_edit_redirect_and_anchor_use_local_day(self):
+        transaction = self.create_transaction(
+            datetime(2026, 12, 10, 0, 30), 'After midnight'
+        )
+
+        response = self.client.post(
+            reverse('transaction_edit', args=[transaction.pk]),
+            {
+                'type': TransactionType.REFILL,
+                'amount': '100',
+                'currency': 'RUB',
+                'category': '',
+                'description': 'After midnight',
+                'date': '2026-12-10',
+                'to_asset': self.asset.pk,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse('transactions_month', args=[2026, 12]) + '#day-2026-12-10',
+        )
+        transaction.refresh_from_db()
+        local_date = timezone.localtime(transaction.date)
+        self.assertEqual(
+            (local_date.hour, local_date.minute), (0, 30)
+        )
+
+    def test_delete_redirect_and_anchor_use_local_day(self):
+        transaction = self.create_transaction(
+            datetime(2026, 12, 10, 0, 30), 'After midnight'
+        )
+
+        response = self.client.post(
+            reverse('transaction_delete', args=[transaction.pk])
+        )
+
+        self.assertRedirects(
+            response,
+            reverse('transactions_month', args=[2026, 12]) + '#day-2026-12-10',
+        )
+
+    def test_transaction_local_date_property(self):
+        transaction = self.create_transaction(
+            datetime(2026, 12, 10, 0, 30), 'After midnight'
+        )
+
+        self.assertEqual(transaction.local_date, date(2026, 12, 10))
 
 
 class TransactionFormFieldsTest(TestCase):

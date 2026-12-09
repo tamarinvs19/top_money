@@ -567,6 +567,11 @@ class Transaction(models.Model):
             return self.commission_rate
         return self.amount * self.commission_rate / Decimal('100')
 
+    @property
+    def local_date(self):
+        """Transaction date in the current timezone (not the stored UTC date)."""
+        return timezone.localtime(self.date).date()
+
 
 class InvitationCode(models.Model):
     code = models.CharField(max_length=32, unique=True)

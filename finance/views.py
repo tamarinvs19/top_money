@@ -333,7 +333,7 @@ def signup(request):
 
 @login_required
 def transactions(request, year=None, month=None, asset_uuid=None):
-    today = timezone.now()
+    today = timezone.localdate()
     period = 'month'
     if year is None:
         year = today.year
@@ -343,7 +343,7 @@ def transactions(request, year=None, month=None, asset_uuid=None):
     
     if period == 'year':
         start_date = make_aware(datetime(int(year), 1, 1))
-        end_date = make_aware(datetime(int(year), 12, 31, 23, 59, 59))
+        end_date = make_aware(datetime(int(year), 12, 31, 23, 59, 59, 999999))
         prev_date = int(year) - 1
         next_date = int(year) + 1
     else:
@@ -357,7 +357,7 @@ def transactions(request, year=None, month=None, asset_uuid=None):
         else:
             from calendar import monthrange
             _, days = monthrange(int(year), int(month))
-            end_date = make_aware(datetime(int(year), int(month), days, 23, 59, 59))
+            end_date = make_aware(datetime(int(year), int(month), days, 23, 59, 59, 999999))
     
     transactions_list = Transaction.objects.filter(
         user=request.user,
@@ -440,7 +440,7 @@ def transactions(request, year=None, month=None, asset_uuid=None):
     
     grouped = {}
     for t in transactions_list:
-        day = t.date.date()
+        day = t.local_date
         if day not in grouped:
             grouped[day] = {'transactions': [], 'day_total': Decimal('0')}
         grouped[day]['transactions'].append(t)
@@ -493,7 +493,9 @@ def transaction_add(request, year=None, month=None, day=None):
     elif year and month:
         initial_date = make_aware(datetime(int(year), int(month), 1, 12, 0))
     else:
-        initial_date = make_aware(datetime.now().replace(hour=12, minute=0, second=0, microsecond=0))
+        initial_date = timezone.localtime().replace(
+            hour=12, minute=0, second=0, microsecond=0
+        )
     
     assets = RecentAsset.order_assets(
         request.user,
@@ -583,18 +585,20 @@ def transaction_edit(request, pk):
         transaction.save()
         RecentAsset.record_usage(request.user, [transaction.from_asset_id, transaction.to_asset_id])
         
-        url = reverse('transactions_month', kwargs={'year': transaction.date.year, 'month': transaction.date.month})
-        return redirect(f'{url}#day-{transaction.date.strftime("%Y-%m-%d")}')
+        local_date = timezone.localtime(transaction.date)
+        url = reverse('transactions_month', kwargs={'year': local_date.year, 'month': local_date.month})
+        return redirect(f'{url}#day-{local_date.strftime("%Y-%m-%d")}')
     
-    cancel_url = reverse('transactions_month', kwargs={'year': transaction.date.year, 'month': transaction.date.month})
+    local_date = timezone.localtime(transaction.date)
+    cancel_url = reverse('transactions_month', kwargs={'year': local_date.year, 'month': local_date.month})
     return render(request, 'transaction_form.html', {
         'transaction': transaction,
         'assets': assets,
         'transaction_types': [t for t in TransactionType.choices if t[0] != TransactionType.CHANGING_BALANCE],
         'transaction_categories': WasteCategory.choices,
         'refill_categories': RefillCategory.choices,
-        'initial_date': transaction.date.strftime('%Y-%m-%d'),
-        'cancel_url': f'{cancel_url}#day-{transaction.date.strftime("%Y-%m-%d")}',
+        'initial_date': local_date.strftime('%Y-%m-%d'),
+        'cancel_url': f'{cancel_url}#day-{local_date.strftime("%Y-%m-%d")}',
     })
 
 
@@ -864,7 +868,7 @@ def asset_delete(request, pk):
 
 @login_required
 def statistics(request, year=None, month=None, stat_type='outcome'):
-    today = timezone.now()
+    today = timezone.localdate()
 
     query_stat_type = request.GET.get('stat_type')
     if query_stat_type in ['income', 'outcome']:
@@ -904,7 +908,7 @@ def statistics(request, year=None, month=None, stat_type='outcome'):
     
     if period == 'year':
         start_date = make_aware(datetime(int(year), 1, 1))
-        end_date = make_aware(datetime(int(year), 12, 31, 23, 59, 59))
+        end_date = make_aware(datetime(int(year), 12, 31, 23, 59, 59, 999999))
         prev_year = int(year) - 1
         next_year = int(year) + 1
         prev_date = prev_year
@@ -917,7 +921,7 @@ def statistics(request, year=None, month=None, stat_type='outcome'):
         else:
             from calendar import monthrange
             _, days = monthrange(int(year), int(month))
-            end_date = make_aware(datetime(int(year), int(month), days, 23, 59, 59))
+            end_date = make_aware(datetime(int(year), int(month), days, 23, 59, 59, 999999))
         prev_year = int(year)
         next_year = int(year)
         if int(month) == 1:
@@ -1243,7 +1247,7 @@ def export_transactions(request):
         cell.font = Font(bold=True)
 
     for row, t in enumerate(transactions, 2):
-        ws.cell(row=row, column=1, value=t.date.strftime('%Y-%m-%d %H:%M'))
+        ws.cell(row=row, column=1, value=timezone.localtime(t.date).strftime('%Y-%m-%d %H:%M'))
         ws.cell(row=row, column=2, value=t.get_type_display())
         ws.cell(row=row, column=3, value=t.category or '')
         ws.cell(row=row, column=4, value=float(t.amount))
@@ -1472,7 +1476,7 @@ def import_transactions(request):
 def transaction_delete(request, pk):
     transaction = get_object_or_404(Transaction, pk=pk, user=request.user)
     if request.method == 'POST':
-        t_date = transaction.date
+        t_date = timezone.localtime(transaction.date)
         transaction.delete()
         url = reverse('transactions_month', kwargs={'year': t_date.year, 'month': t_date.month})
         return redirect(f'{url}#day-{t_date.strftime("%Y-%m-%d")}')
