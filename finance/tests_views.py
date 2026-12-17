@@ -222,14 +222,22 @@ class TransactionViewsTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Add Transaction')
 
-    def test_transaction_form_has_no_time_and_amount_follows_date(self):
+    def test_transaction_form_has_no_time_and_amount_before_date(self):
         response = self.client.get(reverse('transaction_add'))
         content = response.content.decode()
 
         self.assertNotContains(response, 'name="time"')
         self.assertNotContains(response, 'type="time"')
-        self.assertLess(content.index('name="date"'), content.index('name="amount"'))
-        self.assertLess(content.index('name="amount"'), content.index('name="type"'))
+        self.assertLess(content.index('name="amount"'), content.index('name="date"'))
+        self.assertLess(content.index('name="date"'), content.index('name="type"'))
+
+    def test_transaction_form_hides_commission_in_collapse(self):
+        response = self.client.get(reverse('transaction_add'))
+
+        self.assertContains(response, 'data-bs-toggle="collapse"')
+        self.assertContains(response, 'data-bs-target="#commissionFields"')
+        self.assertContains(response, 'class="collapse mt-2"')
+        self.assertContains(response, 'id="commissionFields"')
 
     def test_transaction_add_defaults_to_noon(self):
         response = self.client.post(reverse('transaction_add'), {

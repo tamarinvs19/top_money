@@ -1,7 +1,10 @@
 import uuid
 from decimal import Decimal
 
+from django.core.cache import cache
 from django.db import models
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
 from django.templatetags.static import static
 from model_utils.managers import InheritanceManager
 from django.contrib.auth.models import User
@@ -546,6 +549,11 @@ class Transaction(models.Model):
     )
     category = models.CharField(max_length=30, choices=WasteCategory.choices + RefillCategory.choices, blank=True)
     description = models.TextField(blank=True)
+    shopping_items = models.ManyToManyField(
+        'ShoppingItem',
+        blank=True,
+        related_name='transactions',
+    )
     exclude_from_stats = models.BooleanField(default=False)
     date = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -715,3 +723,59 @@ class ShoppingItem(models.Model):
     @classmethod
     def accessible_to(cls, user):
         return cls.objects.filter(plan__in=ShoppingPlan.accessible_to(user))
+
+    @classmethod
+    def selectable_for_user(cls, user):
+        """Return cached shopping item options accessible to the user."""
+        version = _shopping_cache_version()
+        cache_key = f'shopping_items:options:{user.pk}:{version}'
+        options = cache.get(cache_key)
+        if options is None:
+            items = (
+                cls.accessible_to(user)
+                .filter(is_archived=False)
+                .select_related('plan')
+                .order_by('plan__name', 'deadline', 'created_at')
+            )
+            options = [shopping_item_option_data(item) for item in items]
+            cache.set(cache_key, options, SHOPPING_ITEMS_CACHE_TIMEOUT)
+        return options
+
+
+SHOPPING_ITEMS_CACHE_VERSION_KEY = 'shopping_items:cache_version'
+SHOPPING_ITEMS_CACHE_TIMEOUT = 300
+
+
+def _shopping_cache_version():
+    version = cache.get(SHOPPING_ITEMS_CACHE_VERSION_KEY)
+    if version is None:
+        cache.add(SHOPPING_ITEMS_CACHE_VERSION_KEY, 1, None)
+        version = cache.get(SHOPPING_ITEMS_CACHE_VERSION_KEY) or 1
+    return version
+
+
+def invalidate_shopping_items_cache():
+    """Bump the cache version so all cached shopping item lists are refreshed."""
+    try:
+        cache.incr(SHOPPING_ITEMS_CACHE_VERSION_KEY)
+    except ValueError:
+        cache.set(SHOPPING_ITEMS_CACHE_VERSION_KEY, 1, None)
+
+
+def shopping_item_option_data(item):
+    label = f'{item} — {item.plan.name}'
+    if item.is_done:
+        label += ' · Bought'
+    return {
+        'id': str(item.pk),
+        'name': item.name,
+        'plan': item.plan.name,
+        'label': label,
+    }
+
+
+@receiver([post_save, post_delete], sender=ShoppingItem)
+@receiver([post_save, post_delete], sender=ShoppingPlan)
+@receiver([post_save, post_delete], sender=FamilyMembership)
+def _invalidate_shopping_items_on_change(sender, **kwargs):
+    invalidate_shopping_items_cache()

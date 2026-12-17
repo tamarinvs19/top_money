@@ -23,7 +23,7 @@ import shutil
 from finance.models import Asset, Transaction, AssetType, TransactionType, WasteCategory, RefillCategory, BrokerageAccountType, get_asset_type_label
 from finance.models import CashAsset, DebitCardAsset, DepositAsset, CreditCardAsset, BrokerageAsset, SavingAccount, EWalletAsset, Bank, BANKS, BankAsset, Provider, PROVIDERS, CashbackCategory
 from finance.models import InvitationCode, BankCashbackCategory, BankCashbackMonth, BankCashbackSelection, CashbackCategory, BankCashbackMonthCategory, RecentAsset
-from finance.models import ShoppingPlan, ShoppingItem
+from finance.models import ShoppingPlan, ShoppingItem, invalidate_shopping_items_cache, shopping_item_option_data
 from finance.models import Family, FamilyMembership
 from finance.forms import FamilyForm, ShoppingItemForm, ShoppingPlanForm
 from finance.exchange_rate import ExchangeRateService
@@ -31,6 +31,45 @@ from finance.currency import CurrencyConverter
 
 
 DEFAULT_TRANSACTION_TIME = '12:00'
+
+
+def transaction_shopping_items_context(user, transaction=None):
+    """Return selectable shopping items and currently attached item ids."""
+    options = list(ShoppingItem.selectable_for_user(user))
+    if transaction is None:
+        return options, set()
+
+    selected_ids = {
+        str(pk) for pk in transaction.shopping_items.values_list('pk', flat=True)
+    }
+    known_ids = {option['id'] for option in options}
+    missing_ids = selected_ids - known_ids
+    if missing_ids:
+        for item in (
+            ShoppingItem.accessible_to(user)
+            .filter(pk__in=missing_ids)
+            .select_related('plan')
+        ):
+            options.append(shopping_item_option_data(item))
+    return options, selected_ids
+
+
+def selected_shopping_item_ids_from_post(request, transaction=None):
+    """Resolve submitted shopping item ids limited to accessible items."""
+    allowed_ids = {
+        option['id']
+        for option in transaction_shopping_items_context(request.user, transaction)[0]
+    }
+
+    selected = []
+    for raw_id in request.POST.getlist('shopping_items'):
+        try:
+            item_id = str(uuid.UUID(str(raw_id)))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if item_id in allowed_ids and item_id not in selected:
+            selected.append(item_id)
+    return selected
 
 
 def cashback_month_for_user(bank, year, month, user):
@@ -535,14 +574,18 @@ def transaction_add(request, year=None, month=None, day=None):
             commission_rate=commission_rate,
             commission_type=commission_type,
         )
+        transaction.shopping_items.set(selected_shopping_item_ids_from_post(request))
         RecentAsset.record_usage(request.user, [transaction.from_asset_id, transaction.to_asset_id])
         
         url = reverse('transactions_month', kwargs={'year': date.year, 'month': date.month})
         return redirect(f'{url}#day-{date.strftime("%Y-%m-%d")}')
     
     cancel_url = reverse('transactions_month', kwargs={'year': initial_date.year, 'month': initial_date.month})
+    shopping_items, selected_shopping_item_ids = transaction_shopping_items_context(request.user)
     return render(request, 'transaction_form.html', {
         'assets': assets,
+        'shopping_items': shopping_items,
+        'selected_shopping_item_ids': selected_shopping_item_ids,
         'transaction_types': [t for t in TransactionType.choices if t[0] != TransactionType.CHANGING_BALANCE],
         'transaction_categories': WasteCategory.choices,
         'refill_categories': RefillCategory.choices,
@@ -582,7 +625,12 @@ def transaction_edit(request, pk):
         transaction.commission_rate = commission_rate
         transaction.commission_type = commission_type
         transaction.exclude_from_stats = request.POST.get('exclude_from_stats') == 'on'
+        selected_shopping_items = selected_shopping_item_ids_from_post(
+            request,
+            transaction,
+        )
         transaction.save()
+        transaction.shopping_items.set(selected_shopping_items)
         RecentAsset.record_usage(request.user, [transaction.from_asset_id, transaction.to_asset_id])
         
         local_date = timezone.localtime(transaction.date)
@@ -591,9 +639,15 @@ def transaction_edit(request, pk):
     
     local_date = timezone.localtime(transaction.date)
     cancel_url = reverse('transactions_month', kwargs={'year': local_date.year, 'month': local_date.month})
+    shopping_items, selected_shopping_item_ids = transaction_shopping_items_context(
+        request.user,
+        transaction,
+    )
     return render(request, 'transaction_form.html', {
         'transaction': transaction,
         'assets': assets,
+        'shopping_items': shopping_items,
+        'selected_shopping_item_ids': selected_shopping_item_ids,
         'transaction_types': [t for t in TransactionType.choices if t[0] != TransactionType.CHANGING_BALANCE],
         'transaction_categories': WasteCategory.choices,
         'refill_categories': RefillCategory.choices,
@@ -2441,6 +2495,7 @@ def shopping_plan_archive_bought(request, pk):
         is_archived=True,
         updated_at=timezone.now(),
     )
+    invalidate_shopping_items_cache()
     return redirect('shopping_plan_detail', pk=plan.pk)
 
 
